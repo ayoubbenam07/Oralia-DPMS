@@ -1,8 +1,12 @@
 # 🦷 Oralia Dental Clinic — API Documentation
 
-**Base URL:**
-- Local Development: `http://localhost:5001/api/v1`
-- Production (Vercel): `https://<your-vercel-domain>.vercel.app/api/v1`
+**Live Production Base URL:**
+👉 **`https://oralia-dpms-backend.vercel.app/api/v1`**
+
+**Endpoints Overview:**
+- **Production Root:** `https://oralia-dpms-backend.vercel.app/`
+- **Health Check:** `https://oralia-dpms-backend.vercel.app/api/health`
+- **Local Development Base URL:** `http://localhost:5001/api/v1`
 
 ---
 
@@ -21,6 +25,9 @@
 11. [Clinic Broadcasts & Holidays (`/broadcasts`)](#11-clinic-broadcasts--holidays-broadcasts)
 12. [Clinic Analytics & KPIs (`/analytics`)](#12-clinic-analytics--kpis-analytics)
 13. [Socket.io Real-Time Events](#13-socketio-real-time-events)
+14. [Error Response Format](#14-error-response-format)
+15. [Firebase Cloud Messaging (FCM Push Notifications)](#15-firebase-cloud-messaging-fcm-push-notifications)
+16. [Automated 24h Reminder Cron](#16-automated-24h-reminder-cron)
 
 ---
 
@@ -673,4 +680,67 @@ All error responses return a standardized JSON structure with appropriate HTTP s
 | `403 Forbidden` | Access denied (e.g., Non-dentist accessing `/payments/totals`) |
 | `404 Not Found` | Patient, appointment, or treatment plan ID does not exist |
 | `500 Server Error` | Unhandled server error |
+
+---
+
+## 15. Firebase Cloud Messaging (FCM Push Notifications)
+
+The backend is integrated with **Firebase Admin SDK (FCM HTTP v1 API)** for project **`oralia-682db`**.
+
+### Push Triggers & Payloads
+
+1. **Queue "Call Back" (`QUEUE_CALLBACK`)**
+   - Triggered when receptionist clicks `POST /api/v1/queue/:id/callback`
+   - **Notification:**
+     - Title: `📞 Revenez au cabinet !`
+     - Body: `{patientName}, c'est bientôt votre tour. Merci de revenir dans la salle d'attente.`
+   - **Data Payload:** `{ "type": "QUEUE_CALLBACK" }`
+
+2. **24h Anti-No-Show Reminder (`APPOINTMENT_REMINDER`)**
+   - Triggered by automated cron or `GET /api/v1/cron/reminders`
+   - **Notification:**
+     - Title: `🦷 Rappel de rendez-vous`
+     - Body: `{patientName}, vous avez un rendez-vous {dateStr}. Confirmez votre présence dans l'application Oralia.`
+   - **Data Payload:** `{ "type": "APPOINTMENT_REMINDER" }`
+
+3. **Digital Prescription Alert (`NEW_PRESCRIPTION`)**
+   - Triggered when dentist issues an ordonnance via `POST /api/v1/prescriptions`
+   - **Notification:**
+     - Title: `💊 Nouvelle ordonnance disponible`
+     - Body: `{patientName}, une ordonnance a été ajoutée à votre compte Oralia.`
+   - **Data Payload:** `{ "type": "NEW_PRESCRIPTION" }`
+
+### Mobile App Integration
+When a patient logs into the Oralia Mobile App, retrieve their FCM device token and register it:
+
+```http
+PATCH /api/v1/auth/patient/fcm-token
+Authorization: Bearer <PATIENT_JWT_TOKEN>
+Content-Type: application/json
+
+{
+  "fcmToken": "cK8Jk9xL...device_fcm_token"
+}
+```
+
+---
+
+## 16. Automated 24h Reminder Cron
+
+- **Endpoint:** `GET /api/v1/cron/reminders`
+- **Schedule on Vercel:** Every day at **08:00 AM** (`0 8 * * *`)
+- **Action:** Scans for all appointments where:
+  - `appointmentDate` is tomorrow ($T+24\text{h}$)
+  - `status === 'BOOKED'`
+  - `reminder24hSent === false`
+- **Response:**
+  ```json
+  {
+    "success": true,
+    "sentCount": 5,
+    "totalChecked": 5
+  }
+  ```
+- **Security:** If `CRON_SECRET` is set in Vercel environment variables, include the header `Authorization: Bearer <CRON_SECRET>`.
+
 
