@@ -673,3 +673,4 @@ All error responses return a standardized JSON structure with appropriate HTTP s
 | `403 Forbidden` | Access denied (e.g., Non-dentist accessing `/payments/totals`) |
 | `404 Not Found` | Patient, appointment, or treatment plan ID does not exist |
 | `500 Server Error` | Unhandled server error |
+

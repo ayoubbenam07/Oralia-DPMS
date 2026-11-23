@@ -9,6 +9,8 @@ node_modules/
 */.env
 */.env.*
 !*/.env.example
+*firebase*.json
+*service-account*.json
 
 # Vercel
 .vercel/
@@ -24,4 +26,3 @@ yarn-error.log*
 Thumbs.db
 .vscode/
 .idea/
-
