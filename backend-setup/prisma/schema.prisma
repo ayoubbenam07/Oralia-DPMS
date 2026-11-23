@@ -1,0 +1,317 @@
+datasource db {
+  provider = "postgresql"
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// ==========================================
+// 1. ENUMS (Clinical & Operational Rules)
+// ==========================================
+
+// C1: Staff Roles
+enum StaffRole {
+  DENTIST          // Admin: Exclusive access to total revenue/financial summaries
+  INFORMATICIENNE  // PC 1: Main writer (medical history, dictated notes, plans, dates)
+  RECEPTIONIST     // PC 2: Welcomes patients, manages live queue, enters cash payments
+  ASSISTANT        // Chairside: Read-only / minimal access
+}
+
+// Section 5 Vocabulary: Standard French Dental Categories
+enum WorkCategory {
+  SOINS_CONSERVATEURS       // Fillings & cavities (3+ sessions/tooth)
+  ORTHOPEDIE_DENTO_FACIALE  // Braces / Orthodontics (10-20 sessions)
+  IMPLANTS                  // Implants (4-5 sessions over 3-4 months)
+  CHIRURGIE                 // Surgery / Extractions (1-2 sessions)
+  PARODONTOLOGIE            // Gum treatment (2-3 sessions)
+  PROTHESE_FIXE             // Fixed prosthesis (up to 5 sessions)
+  PROTHESE_AMOVIBLE         // Removable prosthesis (4-5 sessions)
+  BLANCHIMENT               // Whitening (2 sessions)
+  TRAITEMENT_MEDICAMENTEUX  // Prescription visit / Ordonnance (1 session)
+}
+
+// C7 & C10: Appointment Lifecycle & 25% No-Show Tracking
+enum AppointmentStatus {
+  BOOKED            // Scheduled (by phone, on-site, or New Patient app request)
+  PATIENT_CONFIRMED // Patient clicked "Confirm Attendance" on Oralia Mobile App
+  CHECKED_IN        // Arrived in waiting room (moved to WaitingQueueItem)
+  COMPLETED         // Session finished
+  NO_SHOW           // Did not come (tracked against the ~25% no-show baseline)
+  CANCELLED         // Cancelled or postponed
+}
+
+// Working Hours: 7h/day (4h Morning for complex/tiring work, 3h Afternoon)
+enum DayShift {
+  MORNING_4H        // Priority for New Patients & complex/tiring procedures
+  AFTERNOON_3H      // Follow-up sessions
+}
+
+// C4, C8, C9: Live Waiting Room States
+enum QueueStatus {
+  WAITING_IN_CLINIC // Patient is sitting in the waiting room
+  STEPPED_OUT       // Patient left temporarily; tracking live queue on Oralia App
+  CALLED_BACK       // Receptionist triggered "Call Back" notification to return
+  IN_CHAIR          // Currently with the dentist (15-20 min session)
+  DONE              // Left the chair, heading to reception desk for payment/next date
+}
+
+// C5: Payment Methods
+enum PaymentMethod {
+  CASH              // Active default: Cash in instalments
+  BARIDI_MOB        // Planned future payment method
+}
+
+// ==========================================
+// 2. STAFF & ROLE-BASED ACCESS (C1)
+// ==========================================
+
+model StaffUser {
+  id           String    @id @default(uuid())
+  fullName     String
+  username     String    @unique
+  passwordHash String
+  role         StaffRole
+  pcStation    String?   // e.g., "PC_1_INFORMATICIENNE" or "PC_2_RECEPTIONIST"
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+
+  // Audit relations
+  recordedSessions ClinicalSession[]
+  recordedPayments Payment[]
+  recordedAlerts   MedicalAlert[]
+}
+
+// ==========================================
+// 3. PATIENTS & MEDICAL ALERTS (C3, C6, C7)
+// ==========================================
+
+model Patient {
+  id                  String   @id @default(uuid())
+  surname             String   // Nom (Required per C3)
+  firstName           String   // Prénom (Required per C3)
+  telephone           String   @unique // Téléphone (Strictly important for callbacks & auth)
+  
+  // C7: Tracks New vs Existing status for the 40% New-Patient Target
+  isNewPatient        Boolean  @default(true) // Flips to false after 1st treatment starts
+  hasRiskAlert        Boolean  @default(false) // Quick flag for "Patients à risque"
+  
+  // Mobile App Auth & Push Notifications (C8, C9)
+  fcmPushToken        String?  // For live queue callbacks & anti-no-show reminders
+  appAccountActivated Boolean  @default(false)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  // Relations
+  medicalAlert        MedicalAlert?
+  treatmentPlans      TreatmentPlan[]
+  appointments        Appointment[]
+  queueEntries        WaitingQueueItem[]
+  clinicalSessions    ClinicalSession[]
+  payments            Payment[]
+  prescriptions       Prescription[]
+
+  @@index([telephone])
+  @@index([surname, firstName])
+}
+
+// C6: Medical History (L'Anamnèse) for "Patients à risque"
+model MedicalAlert {
+  id                     String   @id @default(uuid())
+  patientId              String   @unique
+  patient                Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  
+  hasHeartProblem        Boolean  @default(false) // "Hurt/Heart problems"
+  hasDiabetes            Boolean  @default(false) // Diabète
+  hasHighBloodPressure   Boolean  @default(false) // Hypertension
+  otherConditions        String?  // Free-text notes entered by informaticienne
+  
+  // Dentist may refuse to work until the condition is controlled
+  isTreatmentSuspended   Boolean  @default(false)
+  suspensionReason       String?
+  
+  enteredById            String
+  enteredBy              StaffUser @relation(fields: [enteredById], references: [id])
+  updatedAt              DateTime  @updatedAt
+}
+
+// ==========================================
+// 4. TREATMENT PLANS & INSTALMENT BALANCES (C5)
+// ==========================================
+
+model TreatmentPlan {
+  id                  String       @id @default(uuid())
+  patientId           String
+  patient             Patient      @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  
+  workCategory        WorkCategory
+  // Captures oral negotiation (e.g., declined fixed prosthesis -> agreed on removable or extraction)
+  oralProposalNotes   String?
+  progressSummary     String?      // e.g., "Séance 2 sur 5"
+  
+  // C5: Financial Tracking (Price of work minus what was paid = Remaining Balance)
+  totalPriceDA        Int          // Total agreed price in Algerian Dinars (DA)
+  totalPaidDA         Int          @default(0) // Updated automatically on Payment insert
+  remainingBalanceDA  Int          // Derived: totalPriceDA - totalPaidDA
+  
+  isCompleted         Boolean      @default(false)
+  startDate           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+
+  sessions            ClinicalSession[]
+  payments            Payment[]
+  appointments        Appointment[]
+
+  @@index([patientId, isCompleted])
+}
+
+// ==========================================
+// 5. APPOINTMENTS & 40% QUOTA SCHEDULER (C3, C7, C10)
+// ==========================================
+
+model Appointment {
+  id                  String            @id @default(uuid())
+  patientId           String
+  patient             Patient           @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  treatmentPlanId     String?
+  treatmentPlan       TreatmentPlan?    @relation(fields: [treatmentPlanId], references: [id])
+
+  // C3: Decided by the dentist (1 day to 1 month out); no automation, no double-booking
+  appointmentDate     DateTime          @db.Date // Date of the visit (Fridays & Sundays blocked in app logic)
+  shift               DayShift          @default(MORNING_4H)
+  exactSlotTime       DateTime?         // Optional specific time slot (strictly unique to prevent double-booking)
+  
+  // C7: Snapshot of whether this booking counts toward the 40% New-Patient daily target
+  isNewPatientSlot    Boolean           @default(false)
+  progressNote        String?           // "Progress" field required on appointment record (C3)
+  status              AppointmentStatus @default(BOOKED)
+  
+  // Mobile App Reminders (Combating the 25% No-Show rate)
+  reminder24hSent     Boolean           @default(false)
+  createdAt           DateTime          @default(now())
+
+  queueItem           WaitingQueueItem?
+
+  // Enforce "No Double-Booking" rule when an exact time slot is assigned
+  @@unique([appointmentDate, exactSlotTime])
+  @@index([appointmentDate, isNewPatientSlot, status])
+}
+
+// ==========================================
+// 6. LIVE WAITING ROOM QUEUE & CALLBACKS (C4, C8, C9)
+// ==========================================
+
+model WaitingQueueItem {
+  id                     String       @id @default(uuid())
+  queueDate              DateTime     @default(now()) @db.Date
+  patientId              String
+  patient                Patient      @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  appointmentId          String?      @unique
+  appointment            Appointment? @relation(fields: [appointmentId], references: [id])
+
+  // Ordering Rules: 1) Emergencies first (C4), 2) New Patients first, 3) Complex work in Morning
+  queuePosition          Int          // 1, 2, 3... dynamically re-indexed by Receptionist/Dentist
+  isEmergency            Boolean      @default(false) // C4: Emergency inserted into the day
+  isNewPatientPriority   Boolean      @default(false) // Dentist orders new patients first
+  
+  // C8 & C9: Mobile Live Sync & Callback State
+  status                 QueueStatus  @default(WAITING_IN_CLINIC)
+  estimatedDurationMins  Int          @default(18) // Dentist takes 15 to 20 minutes per patient
+  estimatedStartTime     DateTime?    // Dynamically shifts if an emergency is inserted
+  
+  checkedInAt            DateTime     @default(now())
+  calledBackAt           DateTime?    // Timestamp when Receptionist clicked "Call Patient Back" (C9)
+  enteredChairAt         DateTime?
+  completedAt            DateTime?
+
+  @@index([queueDate, status, queuePosition])
+}
+
+// ==========================================
+// 7. CLINICAL SESSIONS & HISTORY (C2 — LATEST FIRST)
+// ==========================================
+
+model ClinicalSession {
+  id                  String         @id @default(uuid())
+  patientId           String
+  patient             Patient        @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  treatmentPlanId     String?
+  treatmentPlan       TreatmentPlan? @relation(fields: [treatmentPlanId], references: [id])
+
+  // C2: Dates are extremely important ("you did it 2 months ago" when it was 6 months or 2 years)
+  sessionDate         DateTime       @default(now())
+  workPerformed       WorkCategory
+  progressNotes       String         // List of notes showing progress entered by informaticienne
+  postOpInstructions  String?        // Personalized dental care instructions sent to Oralia Mobile App
+  
+  // Next appointment date fixed orally by the dentist at the end of this session
+  nextSessionDateFixed DateTime?     @db.Date
+
+  recordedById        String
+  recordedBy          StaffUser      @relation(fields: [recordedById], references: [id])
+
+  prescriptions       Prescription[]
+  payments            Payment[]
+
+  // C2 CRITICAL INDEX: Strictly sorts history with the Latest Session First (DESC)
+  @@index([patientId, sessionDate(sort: Desc)])
+}
+
+// ==========================================
+// 8. PAYMENTS & CODED NOTES LEDGER (C1, C5)
+// ==========================================
+
+model Payment {
+  id                  String           @id @default(uuid())
+  patientId           String
+  patient             Patient          @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  treatmentPlanId     String
+  treatmentPlan       TreatmentPlan    @relation(fields: [treatmentPlanId], references: [id])
+  clinicalSessionId   String?
+  clinicalSession     ClinicalSession? @relation(fields: [clinicalSessionId], references: [id])
+
+  // C5: About 50% at the start, then 5-10% at each visit
+  amountPaidDA        Int              // Amount paid in Algerian Dinars (e.g., 1000 DA)
+  codedNote           String?          // Clinic shorthand code (e.g., "V1" for 1,000 DA)
+  paymentMethod       PaymentMethod    @default(CASH)
+  paymentDate         DateTime         @default(now())
+
+  // C1: Entered by Receptionist, but total aggregations are restricted to DENTIST role only
+  recordedById        String
+  recordedBy          StaffUser        @relation(fields: [recordedById], references: [id])
+
+  @@index([paymentDate])
+  @@index([patientId, treatmentPlanId])
+}
+
+// ==========================================
+// 9. MOBILE APP CONTENT: ORDONNANCES & ANNOUNCEMENTS
+// ==========================================
+
+// Course Feature: Access to prescribed medications (Traitement médicamenteux / Ordonnance)
+model Prescription {
+  id                  String           @id @default(uuid())
+  patientId           String
+  patient             Patient          @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  clinicalSessionId   String?
+  clinicalSession     ClinicalSession? @relation(fields: [clinicalSessionId], references: [id])
+
+  issuedDate          DateTime         @default(now())
+  // JSON array of medications: [{ name: "Amoxicilline 1g", dosage: "1 cp Matin et Soir", durationDays: 7 }]
+  medicationsJson     Json
+  careInstructions    String?          // Specific instructions shown on Oralia Mobile App
+
+  @@index([patientId, issuedDate(sort: Desc)])
+}
+
+// Course Features: Clinic announcements (holidays/schedule changes) & Educational articles/FAQs
+model ClinicBroadcast {
+  id                  String   @id @default(uuid())
+  type                String   // "HOLIDAY_ANNOUNCEMENT" | "SCHEDULE_CHANGE" | "HEALTH_TIP" | "FAQ"
+  title               String
+  content             String
+  holidayStartDate    DateTime? @db.Date // Tracks the dentist's 4 weeks of annual holidays
+  holidayEndDate      DateTime? @db.Date
+  isPinnedOnMobile    Boolean  @default(true)
+  createdAt           DateTime @default(now())
+}
