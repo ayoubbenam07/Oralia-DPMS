@@ -62,6 +62,14 @@ router.patch(
   appointmentsController.confirmAppointment,
 );
 
+// PATCH /:id/absence — Patient reports they cannot attend (sets CANCELLED)
+router.patch(
+  '/:id/absence',
+  authenticate,
+  patientOnly,
+  appointmentsController.reportAbsence,
+);
+
 // PATCH /:id/status — Staff updates appointment status
 router.patch(
   '/:id/status',
