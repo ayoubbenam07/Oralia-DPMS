@@ -168,7 +168,7 @@ export async function getMyAppointments(patientId) {
     orderBy: { appointmentDate: 'desc' },
     include: {
       treatmentPlan: {
-        select: { id: true, title: true, startDate: true, isCompleted: true },
+        select: { id: true, workCategory: true, startDate: true, isCompleted: true },
       },
     },
   });
@@ -214,4 +214,45 @@ export async function updateAppointmentStatus(appointmentId, status) {
   });
 
   return appointment;
+}
+
+/**
+ * Patient reports that they cannot attend their own appointment.
+ * Uses the existing CANCELLED status ("Cancelled or postponed") so no DB migration is needed.
+ */
+export async function reportAbsence(appointmentId, patientId) {
+  const appointment = await prisma.appointment.findUnique({
+    where: { id: appointmentId },
+  });
+
+  if (!appointment) {
+    const error = new Error('Appointment not found');
+    error.statusCode = 404;
+    throw error;
+  }
+
+  if (appointment.patientId !== patientId) {
+    const error = new Error('This appointment does not belong to you');
+    error.statusCode = 403;
+    throw error;
+  }
+
+  if (!['BOOKED', 'PATIENT_CONFIRMED'].includes(appointment.status)) {
+    const error = new Error('This appointment can no longer be cancelled');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  if (new Date(appointment.appointmentDate) < today) {
+    const error = new Error('This appointment is in the past');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  return prisma.appointment.update({
+    where: { id: appointmentId },
+    data: { status: 'CANCELLED' },
+  });
 }
