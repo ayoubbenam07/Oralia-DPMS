@@ -356,6 +356,51 @@ Enforces calendar rules: rejects Fridays, Sundays, 4-week holidays, and double-b
 
 ---
 
+### 6.6 View My Appointments
+- **URL:** `GET /appointments/my`
+- **Auth:** `PATIENT`
+- **Response (200 OK):** Returns the authenticated patient's appointments sorted by `appointmentDate` descending (`[]` when none exist). Each item includes:
+  - `id`, `appointmentDate`, `shift`, `status`, `progressNote`, `isNewPatientSlot`
+  - `treatmentPlan` (nullable): `{ id, workCategory, startDate, isCompleted }`
+  ```json
+  [
+    {
+      "id": "uuid-appointment",
+      "appointmentDate": "2026-12-15T00:00:00.000Z",
+      "shift": "MORNING_4H",
+      "status": "BOOKED",
+      "progressNote": "Pose de la couronne",
+      "isNewPatientSlot": false,
+      "treatmentPlan": {
+        "id": "uuid-plan",
+        "workCategory": "PROTHESE_FIXE",
+        "startDate": "2026-12-12T00:00:00.000Z",
+        "isCompleted": false
+      }
+    }
+  ]
+  ```
+- **Error Examples:**
+  - `401`: Missing or invalid token
+  - `403`: Non-patient token (e.g., staff role)
+
+---
+
+### 6.7 Report Absence
+Reuses the existing `CANCELLED` status (`"Cancelled or postponed"`) so no database migration is required.
+
+- **URL:** `PATCH /appointments/:id/absence`
+- **Auth:** `PATIENT` (own appointment)
+- **Response (200 OK):** Sets appointment `status` to `CANCELLED` and returns the updated appointment.
+- **Error Examples:**
+  - `400`: *"This appointment can no longer be cancelled"* (status is not `BOOKED` or `PATIENT_CONFIRMED`)
+  - `400`: *"This appointment is in the past"* (`appointmentDate` is before today at midnight)
+  - `401`: Missing or invalid token
+  - `403`: *"This appointment does not belong to you"* or non-patient token
+  - `404`: *"Appointment not found"*
+
+---
+
 ## 7. Live Waiting Room Queue (`/queue`)
 
 ### 7.1 Today's Queue List
