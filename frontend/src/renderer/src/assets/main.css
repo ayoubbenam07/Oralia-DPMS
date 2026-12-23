@@ -1,0 +1,33 @@
+@import 'tailwindcss';
+
+@theme {
+  /* Color tokens (synced with Figma Oralia-DPMS variables) */
+  --color-mint: #ccfbf1;
+  --color-ink: #0f1f24;
+  --color-muted: #5b6b73;
+  --color-app: #f7fafa;
+  --color-border: #eaf1f1;
+  --color-card: #ffffff;
+  --color-button: #08786e;
+  --color-deep: #0f766e;
+
+  /* Typography */
+  --font-sans:
+    'Plus Jakarta Sans',
+    Inter,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+
+  /* Elevation */
+  --shadow-card: 0px 18px 48px 0px rgba(13, 38, 38, 0.08);
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  background-color: #f8fafc;
+  color: var(--color-ink);
+}
