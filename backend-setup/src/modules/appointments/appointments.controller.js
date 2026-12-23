@@ -96,3 +96,19 @@ export async function updateAppointmentStatus(req, res) {
     res.status(err.statusCode || 500).json({ error: err.message });
   }
 }
+
+/**
+ * PATCH /:id/absence — Patient reports they cannot attend.
+ */
+export async function reportAbsence(req, res) {
+  try {
+    const appointment = await appointmentsService.reportAbsence(
+      req.params.id,
+      req.user.patientId,
+    );
+    res.status(200).json(appointment);
+  } catch (err) {
+    console.error('Error reporting absence:', err.message);
+    res.status(err.statusCode || 500).json({ error: err.message });
+  }
+}
