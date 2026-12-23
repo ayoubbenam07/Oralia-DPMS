@@ -9,13 +9,13 @@ All AI agents and contributors MUST use the established libraries, patterns, and
 
 All required packages are already installed in `package.json`:
 
-| Purpose | Library | How to Use in This Repo |
-| --- | --- | --- |
-| **HTTP Client** | `axios` | Always import `apiClient` from `src/renderer/src/api/client.ts`. Never use raw `fetch()` or create separate `axios.create()` instances. |
-| **Server State & Caching** | `@tanstack/react-query` | Use `useQuery` / `useMutation` for all API calls, backed by the `QueryClientProvider` in `src/renderer/src/App.tsx`. |
-| **Routing** | `react-router-dom` | Use `HashRouter`, `Route`, `Navigate`, `useNavigate`, and `ProtectedRoute` (`src/renderer/src/components/ProtectedRoute.tsx`). |
-| **Icons** | `lucide-react` | Use `lucide-react` for standard UI icons. For custom brand/Figma illustrations, import local SVGs from `src/renderer/src/assets/`. |
-| **Styling** | `tailwindcss` (v4) + `@tailwindcss/vite` | Use Tailwind v4 utility classes and the `@theme` tokens in `src/renderer/src/assets/main.css`. Do not add a v3 `tailwind.config.js`. |
+| Purpose                    | Library                                  | How to Use in This Repo                                                                                                                 |
+| -------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| **HTTP Client**            | `axios`                                  | Always import `apiClient` from `src/renderer/src/api/client.ts`. Never use raw `fetch()` or create separate `axios.create()` instances. |
+| **Server State & Caching** | `@tanstack/react-query`                  | Use `useQuery` / `useMutation` for all API calls, backed by the `QueryClientProvider` in `src/renderer/src/App.tsx`.                    |
+| **Routing**                | `react-router-dom`                       | Use `HashRouter`, `Route`, `Navigate`, `useNavigate`, and `ProtectedRoute` (`src/renderer/src/components/ProtectedRoute.tsx`).          |
+| **Icons**                  | `lucide-react`                           | Use `lucide-react` for standard UI icons. For custom brand/Figma illustrations, import local SVGs from `src/renderer/src/assets/`.      |
+| **Styling**                | `tailwindcss` (v4) + `@tailwindcss/vite` | Use Tailwind v4 utility classes and the `@theme` tokens in `src/renderer/src/assets/main.css`. Do not add a v3 `tailwind.config.js`.    |
 
 ---
 

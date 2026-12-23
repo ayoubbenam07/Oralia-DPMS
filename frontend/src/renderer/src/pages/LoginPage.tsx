@@ -47,8 +47,7 @@ export function LoginPage(): React.JSX.Element {
     <div
       className="flex min-h-screen flex-col justify-between px-4 py-6 sm:px-8 sm:py-9 lg:px-[76px] lg:pt-[66px] lg:pb-[59px]"
       style={{
-        backgroundImage:
-          'linear-gradient(148deg, rgb(232, 248, 245) 0%, rgb(214, 240, 243) 70.72%)'
+        backgroundImage: 'linear-gradient(148deg, rgb(232, 248, 245) 0%, rgb(214, 240, 243) 70.72%)'
       }}
     >
       <header className="inline-flex items-center gap-[10px]" aria-label="Identité du cabinet">
@@ -136,9 +135,7 @@ export function LoginPage(): React.JSX.Element {
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label={
-                    showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'
-                  }
+                  aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
                   aria-pressed={showPassword}
                   className="inline-flex size-[20px] shrink-0 cursor-pointer items-center justify-center opacity-85 transition-opacity hover:opacity-100"
                 >
