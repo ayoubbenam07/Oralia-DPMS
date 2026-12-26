@@ -2,27 +2,43 @@ import prisma from '../../config/db.js';
 
 const fail = (message, statusCode) => Object.assign(new Error(message), { statusCode });
 const dateValue = (value) => new Date(`${value}T00:00:00.000Z`);
+const localToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Algiers' }).format(new Date());
 
 export async function getClinicActs() {
-  const today = dateValue(new Date().toISOString().slice(0, 10));
+  const today = dateValue(localToday());
   return prisma.clinicAct.findMany({ where: { effectiveFrom: { lte: today }, OR: [{ effectiveUntil: null }, { effectiveUntil: { gt: today } }] }, orderBy: { name: 'asc' }, select: { id: true, name: true, category: true, tariffDA: true } });
 }
 
 export async function getEstimates({ from, to }) {
-  const fromDate = from ? dateValue(from) : new Date(new Date().getFullYear(), new Date().getMonth(), 1);
-  const toDate = to ? new Date(dateValue(to).getTime() + 86400000) : new Date();
+  const today = localToday();
+  const fromStr = from || `${today.slice(0, 7)}-01`;
+  const toStr = to || today;
+  const fromDate = new Date(`${fromStr}T00:00:00+01:00`);
+  const toDay = new Date(`${toStr}T00:00:00Z`);
+  toDay.setUTCDate(toDay.getUTCDate() + 1);
+  const toDate = new Date(`${toDay.toISOString().slice(0, 10)}T00:00:00+01:00`);
   const estimates = await prisma.treatmentEstimate.findMany({
-    where: { versions: { some: { presentedAt: { gte: fromDate, lt: toDate } } } },
+    where: {
+      OR: [
+        { versions: { some: { presentedAt: { gte: fromDate, lt: toDate } } } },
+        { status: 'DRAFT' },
+        { createdAt: { gte: fromDate, lt: toDate } },
+      ],
+    },
     include: { patient: { select: { id: true, surname: true, firstName: true } }, versions: { orderBy: { version: 'desc' } } },
-    orderBy: { presentedAt: 'desc' },
+    orderBy: [{ createdAt: 'desc' }],
   });
-  const presentedVersions = estimates.flatMap((estimate) => estimate.versions.filter((version) => version.presentedAt && version.presentedAt >= fromDate && version.presentedAt < toDate));
-  const acceptedCount = estimates.filter((estimate) => estimate.status === 'ACCEPTED' && estimate.acceptedAt && estimate.acceptedAt < toDate).length;
+  const presentedEstimates = estimates.filter((estimate) =>
+    estimate.versions.some((version) => version.presentedAt && version.presentedAt >= fromDate && version.presentedAt < toDate)
+  );
+  const acceptedCount = presentedEstimates.filter(
+    (estimate) => estimate.status === 'ACCEPTED' && estimate.acceptedAt && estimate.acceptedAt < toDate
+  ).length;
   return {
-    period: { from: fromDate.toISOString(), to: toDate.toISOString() },
-    presentedCount: presentedVersions.length,
+    period: { from: fromStr, to: toStr },
+    presentedCount: presentedEstimates.length,
     acceptedCount,
-    acceptancePercentage: presentedVersions.length ? Math.round((acceptedCount / presentedVersions.length) * 100) : 0,
+    acceptancePercentage: presentedEstimates.length ? Math.round((acceptedCount / presentedEstimates.length) * 100) : 0,
     estimates: estimates.map((estimate) => ({
       id: estimate.id,
       patientId: estimate.patientId,
@@ -73,8 +89,8 @@ export async function transitionEstimate(id, status) {
   if (['ACCEPTED', 'REJECTED', 'WITHDRAWN', 'EXPIRED'].includes(status) && estimate.status === 'PRESENTED') {
     return prisma.treatmentEstimate.update({ where: { id }, data: { status, ...(status === 'ACCEPTED' ? { acceptedAt: now } : {}) } });
   }
-  if (status === 'STARTED' && estimate.status === 'ACCEPTED') return prisma.treatmentEstimate.update({ where: { id }, data: { startedAt: now } });
-  if (status === 'COMPLETED' && estimate.startedAt) return prisma.treatmentEstimate.update({ where: { id }, data: { completedAt: now } });
+  if (status === 'STARTED' && estimate.status === 'ACCEPTED' && !estimate.startedAt) return prisma.treatmentEstimate.update({ where: { id }, data: { startedAt: now } });
+  if (status === 'COMPLETED' && estimate.startedAt && !estimate.completedAt) return prisma.treatmentEstimate.update({ where: { id }, data: { completedAt: now } });
   throw fail('Transition de statut non autorisée.', 409);
 }
 

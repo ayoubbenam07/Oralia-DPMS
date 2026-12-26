@@ -19,6 +19,8 @@ export interface PaymentRecord {
   paymentMethod: 'CASH' | 'BARIDI_MOB'
   paymentDate: string
   receipt?: { id: string; number: string; snapshot: Record<string, unknown> }
+  reversal?: { id: string } | null
+  cancellationRequests?: Array<{ id: string; status: 'PENDING' | 'APPROVED' }>
   treatmentPlan?: { id: string; workCategory: string; remainingBalanceDA: number }
 }
 export interface PatientPaymentsResult {

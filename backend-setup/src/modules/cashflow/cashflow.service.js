@@ -25,13 +25,25 @@ async function calculateCash(day) {
 
 export async function submitCashCount(sessionDate, countedAmountDA, staffId) {
   if (sessionDate > algeriaDate()) throw error('La déclaration ne peut pas être datée dans le futur.', 400);
-  const current = await prisma.cashSession.findUnique({ where: { sessionDate: dbDate(sessionDate) }, select: { status: true } });
-  if (current?.status === 'CLOSED') throw error('Cette caisse est déjà clôturée.', 409);
-  const session = await prisma.cashSession.upsert({
-    where: { sessionDate: dbDate(sessionDate) },
-    create: { sessionDate: dbDate(sessionDate), countedAmountDA, declaredById: staffId, declaredAt: new Date() },
-    update: { countedAmountDA, declaredById: staffId, declaredAt: new Date() },
-    select: { id: true, sessionDate: true, status: true, declaredAt: true },
+  const day = dbDate(sessionDate);
+  const session = await prisma.$transaction(async (tx) => {
+    const current = await tx.cashSession.findUnique({ where: { sessionDate: day }, select: { id: true, status: true } });
+    if (current?.status === 'CLOSED') throw error('Cette caisse est déjà clôturée.', 409);
+    if (!current) {
+      return tx.cashSession.create({
+        data: { sessionDate: day, countedAmountDA, declaredById: staffId, declaredAt: new Date() },
+        select: { id: true, sessionDate: true, status: true, declaredAt: true },
+      });
+    }
+    const updated = await tx.cashSession.updateMany({
+      where: { id: current.id, status: 'OPEN' },
+      data: { countedAmountDA, declaredById: staffId, declaredAt: new Date() },
+    });
+    if (updated.count !== 1) throw error('Cette caisse est déjà clôturée.', 409);
+    return tx.cashSession.findUnique({
+      where: { id: current.id },
+      select: { id: true, sessionDate: true, status: true, declaredAt: true },
+    });
   });
   return { received: true, sessionDate: session.sessionDate, declaredAt: session.declaredAt };
 }
@@ -61,7 +73,12 @@ export async function closeCash(sessionDate, staffId) {
     ]);
     const expectedAmountDA = session.openingFloatDA + (payments._sum.amountPaidDA ?? 0) - (expenses._sum.amountDA ?? 0);
     const varianceDA = session.countedAmountDA - expectedAmountDA;
-    return tx.cashSession.update({ where: { id: session.id }, data: { expectedAmountDA, varianceDA, status: 'CLOSED', closedById: staffId, closedAt: new Date() } });
+    const closed = await tx.cashSession.updateMany({
+      where: { id: session.id, status: 'OPEN' },
+      data: { expectedAmountDA, varianceDA, status: 'CLOSED', closedById: staffId, closedAt: new Date() },
+    });
+    if (closed.count !== 1) throw error('Cette caisse est déjà clôturée.', 409);
+    return tx.cashSession.findUnique({ where: { id: session.id } });
   });
 }
 
@@ -112,9 +129,16 @@ export async function addExpense(data, staffId) {
 }
 
 export async function voidExpense(id, staffId) {
-  const expense = await prisma.expense.findUnique({ where: { id }, include: { cashSession: true } });
-  if (!expense) throw error('Dépense introuvable.', 404);
-  if (expense.cashSession?.status === 'CLOSED') throw error('Une dépense d’une caisse clôturée ne peut pas être corrigée ici.', 409);
-  if (expense.isVoided) throw error('Cette dépense est déjà annulée.', 409);
-  return prisma.expense.update({ where: { id }, data: { isVoided: true, voidedAt: new Date(), voidedById: staffId } });
+  return prisma.$transaction(async (tx) => {
+    const expense = await tx.expense.findUnique({ where: { id }, include: { cashSession: true } });
+    if (!expense) throw error('Dépense introuvable.', 404);
+    if (expense.cashSession?.status === 'CLOSED') throw error('Une dépense d’une caisse clôturée ne peut pas être corrigée ici.', 409);
+    if (expense.isVoided) throw error('Cette dépense est déjà annulée.', 409);
+    const updated = await tx.expense.updateMany({
+      where: { id, isVoided: false },
+      data: { isVoided: true, voidedAt: new Date(), voidedById: staffId },
+    });
+    if (updated.count !== 1) throw error('Cette dépense est déjà annulée.', 409);
+    return tx.expense.findUnique({ where: { id } });
+  });
 }

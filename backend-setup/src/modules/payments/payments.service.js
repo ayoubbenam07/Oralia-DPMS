@@ -157,11 +157,18 @@ export async function getReceiptArchive(search = '') {
 }
 
 export async function requestCancellation(paymentId, reason, requestedById) {
-  const payment = await prisma.payment.findUnique({ where: { id: paymentId } });
+  const payment = await prisma.payment.findUnique({
+    where: { id: paymentId },
+    include: { reversal: { select: { id: true } } },
+  });
   if (!payment) { const error = new Error('Payment not found'); error.statusCode = 404; throw error; }
   if (payment.reversalOfId) { const error = new Error('A counter-payment cannot be cancelled through this flow'); error.statusCode = 409; throw error; }
-  const pending = await prisma.paymentCancellationRequest.findFirst({ where: { paymentId, status: 'PENDING' } });
-  if (pending) { const error = new Error('A cancellation request is already pending'); error.statusCode = 409; throw error; }
+  if (payment.reversal) { const error = new Error('This payment has already been reversed'); error.statusCode = 409; throw error; }
+  const existing = await prisma.paymentCancellationRequest.findFirst({
+    where: { paymentId, status: { in: ['PENDING', 'APPROVED'] } },
+  });
+  if (existing?.status === 'APPROVED') { const error = new Error('This payment has already been cancelled'); error.statusCode = 409; throw error; }
+  if (existing?.status === 'PENDING') { const error = new Error('A cancellation request is already pending'); error.statusCode = 409; throw error; }
   return prisma.paymentCancellationRequest.create({ data: { paymentId, reason: reason.trim(), requestedById } });
 }
 
@@ -171,9 +178,23 @@ export async function getCancellationRequests() {
 
 export async function reviewCancellation(requestId, { status, reason }, reviewedById) {
   return prisma.$transaction(async (tx) => {
-    const request = await tx.paymentCancellationRequest.findUnique({ where: { id: requestId }, include: { payment: true } });
+    const request = await tx.paymentCancellationRequest.findUnique({
+      where: { id: requestId },
+      include: { payment: { include: { reversal: { select: { id: true } } } } },
+    });
     if (!request) { const error = new Error('Cancellation request not found'); error.statusCode = 404; throw error; }
     if (request.status !== 'PENDING') { const error = new Error('This cancellation request has already been reviewed'); error.statusCode = 409; throw error; }
+    if (status === 'APPROVED') {
+      if (request.payment.reversalOfId || request.payment.reversal) {
+        const error = new Error('This payment has already been reversed'); error.statusCode = 409; throw error;
+      }
+      const priorApproved = await tx.paymentCancellationRequest.findFirst({
+        where: { paymentId: request.paymentId, status: 'APPROVED' },
+      });
+      if (priorApproved) {
+        const error = new Error('This payment has already been cancelled'); error.statusCode = 409; throw error;
+      }
+    }
     const claimed = await tx.paymentCancellationRequest.updateMany({ where: { id: requestId, status: 'PENDING' }, data: { status, reviewedById, reviewedAt: new Date(), reviewReason: reason.trim() } });
     if (claimed.count !== 1) { const error = new Error('This cancellation request has already been reviewed'); error.statusCode = 409; throw error; }
     if (status === 'REJECTED') return tx.paymentCancellationRequest.findUnique({ where: { id: requestId } });
@@ -204,6 +225,11 @@ export async function getPatientPayments(patientId) {
     orderBy: { paymentDate: 'desc' },
     include: {
       receipt: true,
+      reversal: { select: { id: true } },
+      cancellationRequests: {
+        where: { status: { in: ['PENDING', 'APPROVED'] } },
+        select: { id: true, status: true },
+      },
       treatmentPlan: {
         select: {
           id: true,
@@ -248,32 +274,38 @@ export async function getPatientPayments(patientId) {
 }
 
 export async function getPaymentTotals(period = 'daily', dateStr) {
-  const targetDate = dateStr ? new Date(dateStr) : new Date();
-  let startDate;
-  let endDate;
+  const localDay = dateStr
+    ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Algiers' }).format(new Date(dateStr))
+    : new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Algiers' }).format(new Date());
+  const addDays = (day, delta) => {
+    const d = new Date(`${day}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + delta);
+    return d.toISOString().slice(0, 10);
+  };
+  let startDay = localDay;
+  let endDayExclusive = addDays(localDay, 1);
 
-  if (period === 'daily') {
-    startDate = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate(), 0, 0, 0);
-    endDate = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate(), 23, 59, 59, 999);
-  } else if (period === 'weekly') {
-    const day = targetDate.getDay();
-    const diff = targetDate.getDate() - day + (day === 0 ? -6 : 1); // Monday
-    startDate = new Date(targetDate.setDate(diff));
-    startDate.setHours(0, 0, 0, 0);
-    endDate = new Date(startDate);
-    endDate.setDate(startDate.getDate() + 6);
-    endDate.setHours(23, 59, 59, 999);
+  if (period === 'weekly') {
+    const weekday = new Date(`${localDay}T00:00:00Z`).getUTCDay();
+    const diff = weekday === 0 ? -6 : 1 - weekday;
+    startDay = addDays(localDay, diff);
+    endDayExclusive = addDays(startDay, 7);
   } else if (period === 'monthly') {
-    startDate = new Date(targetDate.getFullYear(), targetDate.getMonth(), 1, 0, 0, 0);
-    endDate = new Date(targetDate.getFullYear(), targetDate.getMonth() + 1, 0, 23, 59, 59, 999);
+    const [year, month] = localDay.split('-').map(Number);
+    startDay = `${localDay.slice(0, 7)}-01`;
+    const nextMonth = new Date(Date.UTC(year, month, 1));
+    endDayExclusive = nextMonth.toISOString().slice(0, 10);
   }
+
+  const startDate = new Date(`${startDay}T00:00:00+01:00`);
+  const endDate = new Date(`${endDayExclusive}T00:00:00+01:00`);
 
   // Aggregate payments in range
   const paymentsInRange = await prisma.payment.findMany({
     where: {
       paymentDate: {
         gte: startDate,
-        lte: endDate,
+        lt: endDate,
       },
     },
     select: {

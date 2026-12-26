@@ -73,6 +73,8 @@ export function CashflowPage(): React.JSX.Element {
       setDescription('')
       setAmount('')
       void queryClient.invalidateQueries({ queryKey: ['expenses', month] })
+      void queryClient.invalidateQueries({ queryKey: ['expenses', occurrenceDate.slice(0, 7)] })
+      void queryClient.invalidateQueries({ queryKey: ['profitability'] })
       void queryClient.invalidateQueries({ queryKey: ['cash-close', occurrenceDate] })
     }
   })

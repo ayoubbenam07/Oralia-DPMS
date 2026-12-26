@@ -39,6 +39,7 @@ export function PaymentsPage(): React.JSX.Element {
   const [cashSubmitted, setCashSubmitted] = useState(false)
   const [cancellationPaymentId, setCancellationPaymentId] = useState('')
   const [cancellationReason, setCancellationReason] = useState('')
+  const [cancellationSubmittedId, setCancellationSubmittedId] = useState('')
   const [reviewReasons, setReviewReasons] = useState<Record<string, string>>({})
   const [receipt, setReceipt] = useState<{
     number: string
@@ -101,13 +102,19 @@ export function PaymentsPage(): React.JSX.Element {
       })
       void queryClient.invalidateQueries({ queryKey: ['finance-patient', patientId] })
       void queryClient.invalidateQueries({ queryKey: ['patient-payments', patientId] })
+      void queryClient.invalidateQueries({ queryKey: ['financial-vault'] })
+      void queryClient.invalidateQueries({ queryKey: ['receivables'] })
+      void queryClient.invalidateQueries({ queryKey: ['receipt-archive'] })
+      void queryClient.invalidateQueries({ queryKey: ['cash-close'] })
     }
   })
   const cancellation = useMutation({
     mutationFn: () => requestPaymentCancellation(cancellationPaymentId, cancellationReason),
     onSuccess: () => {
+      setCancellationSubmittedId(cancellationPaymentId)
       setCancellationPaymentId('')
       setCancellationReason('')
+      void queryClient.invalidateQueries({ queryKey: ['patient-payments', patientId] })
       void queryClient.invalidateQueries({ queryKey: ['payment-cancellation-requests'] })
     }
   })
@@ -118,6 +125,10 @@ export function PaymentsPage(): React.JSX.Element {
       void queryClient.invalidateQueries({ queryKey: ['payment-cancellation-requests'] })
       void queryClient.invalidateQueries({ queryKey: ['finance-patient', patientId] })
       void queryClient.invalidateQueries({ queryKey: ['patient-payments', patientId] })
+      void queryClient.invalidateQueries({ queryKey: ['financial-vault'] })
+      void queryClient.invalidateQueries({ queryKey: ['receivables'] })
+      void queryClient.invalidateQueries({ queryKey: ['receipt-archive'] })
+      void queryClient.invalidateQueries({ queryKey: ['cash-close'] })
     }
   })
   const cashDeclaration = useMutation({
@@ -311,7 +322,9 @@ export function PaymentsPage(): React.JSX.Element {
                               remainingBalanceDA: row.snapshot.remainingBalanceDA,
                               paymentDate: row.snapshot.paymentDate
                             })
-                            window.setTimeout(() => window.print(), 0)
+                            window.requestAnimationFrame(() =>
+                              window.requestAnimationFrame(() => window.print())
+                            )
                           }}
                           className="font-semibold text-deep"
                         >
@@ -632,7 +645,7 @@ export function PaymentsPage(): React.JSX.Element {
               ))}
             </div>
           </div>
-          {numericAmount > (selectedPlan?.remainingBalanceDA ?? 0) && (
+          {selectedPlan && numericAmount > selectedPlan.remainingBalanceDA && (
             <p role="alert" className="text-sm font-medium text-red-text">
               Le montant dépasse le solde restant.
             </p>
@@ -701,18 +714,34 @@ export function PaymentsPage(): React.JSX.Element {
                   {da(payment.amountPaidDA)}
                 </strong>
               </div>
-              {persona.role === 'RECEPTIONIST' && payment.amountPaidDA > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCancellationPaymentId(payment.id)
-                    setCancellationReason('')
-                  }}
-                  className="mt-2 text-xs font-semibold text-deep"
-                >
-                  Demander une annulation
-                </button>
+              {persona.role === 'RECEPTIONIST' &&
+                payment.amountPaidDA > 0 &&
+                !payment.reversal &&
+                !payment.cancellationRequests?.some(
+                  (item) => item.status === 'PENDING' || item.status === 'APPROVED'
+                ) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCancellationPaymentId(payment.id)
+                      setCancellationReason('')
+                      setCancellationSubmittedId('')
+                    }}
+                    className="mt-2 text-xs font-semibold text-deep"
+                  >
+                    Demander une annulation
+                  </button>
+                )}
+              {payment.reversal && (
+                <p className="mt-1 text-xs font-medium text-muted">Contre-versement enregistré</p>
               )}
+              {!payment.reversal &&
+                (cancellationSubmittedId === payment.id ||
+                  payment.cancellationRequests?.some((item) => item.status === 'PENDING')) && (
+                  <p role="status" className="mt-1 text-xs font-medium text-deep">
+                    Demande transmise au Dentiste · en attente de validation
+                  </p>
+                )}
               {cancellationPaymentId === payment.id && (
                 <div className="mt-2 flex flex-col gap-2">
                   <textarea
@@ -731,7 +760,9 @@ export function PaymentsPage(): React.JSX.Element {
                   </Button>
                   {cancellation.error && (
                     <p role="alert" className="text-xs text-red-text">
-                      Impossible d’envoyer la demande.
+                      {cancellation.error instanceof Error
+                        ? cancellation.error.message
+                        : 'Impossible d’envoyer la demande.'}
                     </p>
                   )}
                 </div>
@@ -744,6 +775,13 @@ export function PaymentsPage(): React.JSX.Element {
           {persona.role === 'DENTIST' && (
             <div className="mt-2 border-t border-border pt-4">
               <h3 className="font-bold text-ink">Demandes d’annulation</h3>
+              {review.error && (
+                <p role="alert" className="mt-2 text-xs text-red-text">
+                  {review.error instanceof Error
+                    ? review.error.message
+                    : 'Impossible de traiter cette demande.'}
+                </p>
+              )}
               {cancellationRequests.data?.length ? (
                 cancellationRequests.data.map((request) => (
                   <div key={request.id} className="mt-3 rounded-xl bg-app p-3">

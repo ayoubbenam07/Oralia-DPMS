@@ -1,6 +1,11 @@
 import { z } from 'zod';
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const isValidCalendarDate = (value) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+};
+const dateSchema = z.string().refine(isValidCalendarDate, { message: 'Invalid calendar date (expected YYYY-MM-DD)' });
 export const cashCountSchema = z.object({ sessionDate: dateSchema, countedAmountDA: z.number().int().nonnegative() });
 export const closeCashSchema = z.object({ sessionDate: dateSchema });
 export const expenseSchema = z.object({

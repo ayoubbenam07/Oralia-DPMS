@@ -74,26 +74,62 @@ const monthStart = (): string => `${today().slice(0, 7)}-01`
 const keyLabels: Record<string, string> = {
   newPatients: 'Nouveaux patients',
   newPatientCount: 'Nouveaux patients',
+  newPatientTargetPercentage: 'Cible nouveaux patients',
+  targetPercentage: 'Cible',
   retainedNewPatients: 'Nouveaux patients retenus',
   retentionPercentage: 'Rétention',
   lostFollowupPatients: 'Perdus de vue',
   noShows: 'Absences',
   appointmentCount: 'Rendez-vous',
   appointments: 'Rendez-vous',
+  completedAppointments: 'Rendez-vous terminés',
   absenceRate: 'Taux d’absence',
-  patientsPerDay: 'Visites terminées',
+  referencePercentage: 'Référence',
+  patientsPerDay: 'Patients par jour',
+  completedVisits: 'Visites terminées',
+  queueVisits: 'Passages en file',
+  averageWaitMinutes: 'Attente moyenne (min)',
+  estimatedTimeGainedMinutes: 'Temps gagné estimé (min)',
   revenueDA: 'Recettes',
-  averageMinutes: 'Attente moyenne',
+  averageMinutes: 'Attente moyenne (min)',
+  under20MinutesPercentage: 'Attente < 20 min',
   measuredIntervals: 'Mesures disponibles',
   presented: 'Devis présentés',
   accepted: 'Devis acceptés',
   acceptancePercentage: 'Taux d’acceptation',
   started: 'Commencés',
   completed: 'Terminés',
-  totalDA: 'Montant'
+  totalDA: 'Montant',
+  planCount: 'Plans concernés',
+  remainingBalanceDA: 'Reste dû',
+  ageDays: 'Ancienneté (j)',
+  band: 'Tranche',
+  patientName: 'Patient',
+  workCategory: 'Catégorie',
+  category: 'Catégorie',
+  month: 'Période',
+  status: 'Statut',
+  label: 'Libellé',
+  count: 'Nombre',
+  percentage: 'Pourcentage'
 }
 const formatValue = (key: string, value: unknown): string => {
-  if (typeof value !== 'number') return String(value ?? '—')
+  if (value === null || value === undefined) return '—'
+  if (typeof value === 'object') {
+    const obj = value as Record<string, unknown>
+    if (typeof obj.description === 'string') return obj.description
+    if (typeof obj.totalPriceDA === 'number')
+      return `${new Intl.NumberFormat('fr-DZ').format(obj.totalPriceDA)} DA`
+    return '—'
+  }
+  if (typeof value !== 'number') {
+    const str = String(value)
+    if (/^\d{4}-\d{2}-\d{2}T/.test(str)) {
+      const parsed = new Date(str)
+      if (!Number.isNaN(parsed.getTime())) return parsed.toLocaleDateString('fr-FR')
+    }
+    return str.replaceAll('_', ' ')
+  }
   if (key.toLowerCase().includes('percentage') || key.toLowerCase().includes('rate'))
     return `${value} %`
   if (key.toLowerCase().includes('da') || key === 'totalDA')
@@ -101,7 +137,92 @@ const formatValue = (key: string, value: unknown): string => {
   return new Intl.NumberFormat('fr-DZ').format(value)
 }
 
-function ResultView({ data }: { data: ReportData }): React.JSX.Element {
+function SeriesChart({
+  rows,
+  mode,
+  labelKey,
+  valueKey
+}: {
+  rows: Record<string, unknown>[]
+  mode: 'bar' | 'line'
+  labelKey: string
+  valueKey: string
+}): React.JSX.Element | null {
+  if (!rows.length) return null
+  const points = rows.map((row) => ({
+    label: String(row[labelKey] ?? '—').replaceAll('_', ' '),
+    value: typeof row[valueKey] === 'number' ? (row[valueKey] as number) : 0
+  }))
+  const max = Math.max(...points.map((p) => Math.abs(p.value)), 1)
+  if (mode === 'line') {
+    const step = points.length > 1 ? 580 / (points.length - 1) : 0
+    const coords = points
+      .map((p, i) => `${35 + i * step},${150 - (p.value / max) * 120}`)
+      .join(' ')
+    return (
+      <svg
+        role="img"
+        aria-label="Graphique linéaire"
+        viewBox="0 0 650 185"
+        className="h-52 w-full"
+      >
+        <path d="M35 30H615M35 70H615M35 110H615M35 150H615" stroke="#eaf1f1" />
+        <polyline
+          points={coords}
+          fill="none"
+          stroke="#0d9488"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        {points.map((p, i) => (
+          <g key={`${p.label}-${i}`}>
+            <circle cx={35 + i * step} cy={150 - (p.value / max) * 120} r="4" fill="#0f766e">
+              <title>{`${p.label}: ${formatValue(valueKey, p.value)}`}</title>
+            </circle>
+            <text
+              x={35 + i * step}
+              y="174"
+              textAnchor="middle"
+              fontSize="10"
+              fill="#5b6b73"
+            >
+              {p.label.slice(0, 12)}
+            </text>
+          </g>
+        ))}
+      </svg>
+    )
+  }
+  return (
+    <div className="flex flex-col gap-3">
+      {points.map((p, i) => (
+        <div
+          key={`${p.label}-${i}`}
+          className="grid grid-cols-[minmax(90px,160px)_1fr_auto] items-center gap-3 text-xs"
+        >
+          <span className="truncate text-muted">{p.label}</span>
+          <div className="h-4 overflow-hidden rounded-full bg-tint">
+            <div
+              className="h-full rounded-full bg-teal"
+              style={{ width: `${Math.max(p.value > 0 ? 3 : 0, (Math.abs(p.value) / max) * 100)}%` }}
+              title={`${p.label}: ${formatValue(valueKey, p.value)}`}
+            />
+          </div>
+          <strong className="text-ink">{formatValue(valueKey, p.value)}</strong>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function ResultView({
+  data,
+  chartType = 'bar'
+}: {
+  data: ReportData
+  chartType?: 'bar' | 'line' | 'table'
+}): React.JSX.Element {
   if (!data.available)
     return (
       <div className="rounded-2xl border border-border bg-app p-6 text-sm text-muted">
@@ -116,12 +237,47 @@ function ResultView({ data }: { data: ReportData }): React.JSX.Element {
     'rows',
     'message',
     'sourceAvailable',
-    'acquisitionSources'
+    'acquisitionSources',
+    'measure',
+    'dimension',
+    'chartType',
+    'trend',
+    'distribution',
+    'bands',
+    'funnel',
+    'revenueByCategory'
   ])
   const metrics = Object.entries(data).filter(
     ([key, value]) => !ignored.has(key) && typeof value === 'number'
   )
   const rows = Array.isArray(data.rows) ? (data.rows as Record<string, unknown>[]) : []
+  const trendRows = Array.isArray(data.trend) ? (data.trend as Record<string, unknown>[]) : []
+  const bandRows = Array.isArray(data.bands) ? (data.bands as Record<string, unknown>[]) : []
+  const funnelRows = Array.isArray(data.funnel) ? (data.funnel as Record<string, unknown>[]) : []
+  const chartRows = trendRows.length
+    ? trendRows
+    : bandRows.length
+      ? bandRows
+      : funnelRows.length
+        ? funnelRows
+        : rows
+  const firstRow = chartRows[0]
+  const labelKey = firstRow
+    ? (Object.keys(firstRow).find((k) => typeof firstRow[k] === 'string' && k !== 'id' && k !== 'patientId') ??
+        Object.keys(firstRow)[0])
+    : ''
+  const valueKey = firstRow
+    ? (Object.keys(firstRow).find(
+        (k) =>
+          typeof firstRow[k] === 'number' &&
+          k !== 'ageDays' &&
+          k !== 'presented' &&
+          k !== 'accepted' &&
+          k !== 'versionCount'
+      ) ??
+        Object.keys(firstRow).find((k) => typeof firstRow[k] === 'number' && k !== 'versionCount') ??
+        '')
+    : ''
   return (
     <div className="flex flex-col gap-5">
       {data.sourceAvailable === false && (
@@ -129,43 +285,68 @@ function ResultView({ data }: { data: ReportData }): React.JSX.Element {
           Aucune source d’acquisition n’est enregistrée pour les patients.
         </p>
       )}
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {metrics.map(([key, value]) => (
-          <article key={key} className="rounded-2xl bg-card p-5 shadow-soft">
-            <p className="text-sm text-muted">{keyLabels[key] ?? key}</p>
-            <strong className="mt-2 block text-2xl text-ink">{formatValue(key, value)}</strong>
-          </article>
-        ))}
-      </section>
-      {rows.length > 0 && (
-        <section className="overflow-hidden rounded-2xl bg-card p-5 shadow-soft">
-          <h2 className="font-bold">Détail</h2>
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="text-muted">
-                <tr>
-                  {Object.keys(rows[0]).map((key) => (
-                    <th className="border-b border-border px-2 py-2" key={key}>
-                      {keyLabels[key] ?? key}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row, index) => (
-                  <tr key={index}>
-                    {Object.entries(row).map(([key, value]) => (
-                      <td className="border-b border-border px-2 py-3" key={key}>
-                        {formatValue(key, value)}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+      {metrics.length > 0 && (
+        <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {metrics.map(([key, value]) => (
+            <article key={key} className="rounded-2xl bg-card p-5 shadow-soft">
+              <p className="text-sm text-muted">{keyLabels[key] ?? key}</p>
+              <strong className="mt-2 block text-2xl text-ink">{formatValue(key, value)}</strong>
+            </article>
+          ))}
         </section>
       )}
+      {chartType !== 'table' && chartRows.length > 0 && labelKey && valueKey && (
+        <section className="rounded-2xl bg-card p-5 shadow-soft">
+          <h2 className="mb-4 font-bold">
+            {trendRows.length
+              ? 'Évolution'
+              : bandRows.length
+                ? 'Ancienneté des soldes'
+                : funnelRows.length
+                  ? 'Entonnoir des devis'
+                  : 'Graphique'}
+          </h2>
+          <SeriesChart
+            rows={chartRows}
+            mode={trendRows.length ? 'line' : chartType}
+            labelKey={labelKey}
+            valueKey={valueKey}
+          />
+        </section>
+      )}
+      {rows.length > 0 && (() => {
+        const hiddenCols = new Set(['id', 'patientId', 'currentVersion'])
+        const columns = Object.keys(rows[0]).filter((key) => !hiddenCols.has(key))
+        return (
+          <section className="overflow-hidden rounded-2xl bg-card p-5 shadow-soft">
+            <h2 className="font-bold">Détail</h2>
+            <div className="mt-4 overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="text-muted">
+                  <tr>
+                    {columns.map((key) => (
+                      <th className="border-b border-border px-2 py-2" key={key}>
+                        {keyLabels[key] ?? key}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((row, index) => (
+                    <tr key={index}>
+                      {columns.map((key) => (
+                        <td className="border-b border-border px-2 py-3" key={key}>
+                          {formatValue(key, row[key])}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )
+      })()}
       {!metrics.length && !rows.length && (
         <div className="rounded-2xl border border-border bg-app p-6 text-sm text-muted">
           Aucune donnée pour cette période. Modifiez la période pour voir d’autres résultats.
@@ -214,7 +395,7 @@ export function ReportsPage(): React.JSX.Element {
     anchor.click()
     URL.revokeObjectURL(url)
   }
-  const activeData = builder.data ?? report.data
+  const activeData = report.data
   const shortcuts = useMemo(() => {
     const end = today()
     return [
@@ -343,7 +524,7 @@ export function ReportsPage(): React.JSX.Element {
           Impossible de charger ce rapport.
         </div>
       ) : (
-        <ResultView data={activeData ?? { reportKey: selected, available: false }} />
+        <ResultView data={report.data ?? { reportKey: selected, available: false }} />
       )}
       <section className="rounded-[20px] bg-card p-5 shadow-soft">
         <h2 className="font-bold">Construire un rapport</h2>
@@ -400,7 +581,7 @@ export function ReportsPage(): React.JSX.Element {
         )}
         {builder.data && (
           <div className="mt-5">
-            <ResultView data={builder.data} />
+            <ResultView data={builder.data} chartType={chartType} />
           </div>
         )}
       </section>
