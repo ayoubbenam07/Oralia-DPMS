@@ -38,3 +38,38 @@ body {
   color: var(--color-ink);
   -webkit-font-smoothing: antialiased;
 }
+
+/* M11 · Apparence preferences applied to root documentElement */
+:root {
+  --oralia-card-pad: 24px;
+  --oralia-row-py: 14px;
+  --oralia-gap: 24px;
+}
+
+:root[data-density='compact'] {
+  --oralia-card-pad: 16px;
+  --oralia-row-py: 8px;
+  --oralia-gap: 16px;
+}
+
+:root[data-text-size='large'] {
+  font-size: 17px;
+}
+
+:root[data-reduce-motion='true'] *,
+:root[data-reduce-motion='true'] *::before,
+:root[data-reduce-motion='true'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
