@@ -12,6 +12,8 @@ import type {
   QueuePatient,
   TomorrowReminder
 } from '../types/clinic'
+import type { CabinetNotification } from '../features/operations/NotificationDrawer'
+import type { SystemIncidentKind } from '../features/operations/SystemIncidentModal'
 
 export interface EmergencyConfirmState {
   patientName: string
@@ -39,13 +41,50 @@ export interface ToastPayload {
 
 export type StatusBarIssue = 'none' | 'save-error' | 'backup-late'
 
+const INITIAL_NOTIFICATIONS: CabinetNotification[] = [
+  {
+    id: 'notif-1',
+    title: 'Rachid Kaci au fauteuil',
+    detail: 'Anamnèse · Hypertension signalée sur le dossier.',
+    timeLabel: 'En cours',
+    tone: 'rose',
+    route: '/b5',
+    requiredZone: 'queue',
+    read: false
+  },
+  {
+    id: 'notif-2',
+    title: 'Stock bas · Articaïne',
+    detail: '42 cartouches restantes (seuil critique : 50).',
+    timeLabel: 'Stock',
+    tone: 'amber',
+    route: '/stock/alerts',
+    requiredZone: 'stock',
+    read: false
+  },
+  {
+    id: 'notif-3',
+    title: '2 rappels de demain à confirmer',
+    detail: 'Patients programmés pour jeudi 26 novembre.',
+    timeLabel: 'Relances',
+    tone: 'teal',
+    route: '/followups/tomorrow',
+    requiredZone: 'relances',
+    read: false
+  }
+]
+
 interface ClinicStoreContextValue {
   queue: QueuePatient[]
   chairsideSession: ChairsideSession | null
   lastCompletedPatientName: string | null
   isOffline: boolean
   statusBarIssue: StatusBarIssue
+  systemIncident: SystemIncidentKind
   isSearchOpen: boolean
+  isNotificationsOpen: boolean
+  isShortcutsOpen: boolean
+  notifications: CabinetNotification[]
   activeDrawer: ActiveDrawer
   activeModal: ActiveModal
   recallTargetId: string | null
@@ -56,8 +95,16 @@ interface ClinicStoreContextValue {
   toastPayload: ToastPayload | null
   setOffline: (offline: boolean) => void
   setStatusBarIssue: (issue: StatusBarIssue) => void
+  openSystemIncident: (incident: SystemIncidentKind) => void
+  closeSystemIncident: () => void
   openSearch: () => void
   closeSearch: () => void
+  openNotifications: () => void
+  closeNotifications: () => void
+  openShortcuts: () => void
+  closeShortcuts: () => void
+  markNotificationRead: (id: string) => void
+  markAllNotificationsRead: () => void
   openDrawer: (drawer: ActiveDrawer, targetId?: string) => void
   closeDrawer: () => void
   openModal: (modal: ActiveModal) => void
@@ -94,7 +141,11 @@ export function ClinicStoreProvider({ children }: { children: ReactNode }): Reac
   const [lastCompletedPatientName, setLastCompletedPatientName] = useState<string | null>(null)
   const [isOffline, setIsOffline] = useState(false)
   const [statusBarIssue, setStatusBarIssue] = useState<StatusBarIssue>('none')
+  const [systemIncident, setSystemIncident] = useState<SystemIncidentKind>(null)
   const [isSearchOpen, setIsSearchOpen] = useState(false)
+  const [isNotificationsOpen, setIsNotificationsOpen] = useState(false)
+  const [isShortcutsOpen, setIsShortcutsOpen] = useState(false)
+  const [notifications, setNotifications] = useState<CabinetNotification[]>(INITIAL_NOTIFICATIONS)
   const [activeDrawer, setActiveDrawer] = useState<ActiveDrawer>(null)
   const [activeModal, setActiveModal] = useState<ActiveModal>(null)
   const [recallTargetId, setRecallTargetId] = useState<string | null>('q-amine')
@@ -122,6 +173,22 @@ export function ClinicStoreProvider({ children }: { children: ReactNode }): Reac
 
   const openSearch = useCallback(() => setIsSearchOpen(true), [])
   const closeSearch = useCallback(() => setIsSearchOpen(false), [])
+  const openNotifications = useCallback(() => setIsNotificationsOpen(true), [])
+  const closeNotifications = useCallback(() => setIsNotificationsOpen(false), [])
+  const openShortcuts = useCallback(() => setIsShortcutsOpen(true), [])
+  const closeShortcuts = useCallback(() => setIsShortcutsOpen(false), [])
+  const openSystemIncident = useCallback((incident: SystemIncidentKind) => {
+    setSystemIncident(incident)
+  }, [])
+  const closeSystemIncident = useCallback(() => setSystemIncident(null), [])
+
+  const markNotificationRead = useCallback((id: string) => {
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)))
+  }, [])
+
+  const markAllNotificationsRead = useCallback(() => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
+  }, [])
 
   const openDrawer = useCallback((drawer: ActiveDrawer, targetId?: string) => {
     if (targetId) {
@@ -403,7 +470,11 @@ export function ClinicStoreProvider({ children }: { children: ReactNode }): Reac
         lastCompletedPatientName,
         isOffline,
         statusBarIssue,
+        systemIncident,
         isSearchOpen,
+        isNotificationsOpen,
+        isShortcutsOpen,
+        notifications,
         activeDrawer,
         activeModal,
         recallTargetId,
@@ -414,8 +485,16 @@ export function ClinicStoreProvider({ children }: { children: ReactNode }): Reac
         toastPayload,
         setOffline: setIsOffline,
         setStatusBarIssue,
+        openSystemIncident,
+        closeSystemIncident,
         openSearch,
         closeSearch,
+        openNotifications,
+        closeNotifications,
+        openShortcuts,
+        closeShortcuts,
+        markNotificationRead,
+        markAllNotificationsRead,
         openDrawer,
         closeDrawer,
         openModal,

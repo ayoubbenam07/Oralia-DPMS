@@ -27,9 +27,13 @@ function DevRoleRouteToolbarInner(): React.JSX.Element {
   const { persona, switchDevRole, lockSession, unlockSession, logout, enterDevBypass } = useAuth()
   const {
     openSearch,
+    openNotifications,
+    openShortcuts,
     openDrawer,
     openModal,
     setOffline,
+    setStatusBarIssue,
+    openSystemIncident,
     loadNadiaInChair,
     loadRachidInChair,
     resetDemoState
@@ -256,6 +260,40 @@ function DevRoleRouteToolbarInner(): React.JSX.Element {
       action: () => {
         enterDevBypass()
         openSearch()
+      }
+    },
+    {
+      code: 'N2e',
+      label: 'Échec enr.',
+      action: () => {
+        enterDevBypass()
+        setStatusBarIssue('save-error')
+        openSystemIncident('save-error')
+      }
+    },
+    {
+      code: 'N2s',
+      label: 'Sauv. ret.',
+      action: () => {
+        enterDevBypass()
+        setStatusBarIssue('backup-late')
+        openSystemIncident('backup-late')
+      }
+    },
+    {
+      code: 'Notif',
+      label: 'Cloche',
+      action: () => {
+        enterDevBypass()
+        openNotifications()
+      }
+    },
+    {
+      code: '?',
+      label: 'Raccourcis',
+      action: () => {
+        enterDevBypass()
+        openShortcuts()
       }
     },
     {

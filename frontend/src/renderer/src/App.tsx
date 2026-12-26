@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { HashRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom'
 import { AppShell } from './components/AppShell'
+import { NotFound } from './components/ContentStates'
 import { DevRoleRouteToolbar } from './components/DevRoleRouteToolbar'
 import { ProtectedRoute } from './components/ProtectedRoute'
 import { ChairsidePage } from './features/chairside/ChairsidePage'
@@ -16,7 +17,10 @@ import { GlobalSearchModal } from './features/operations/GlobalSearchModal'
 import { LockScreenPage } from './features/operations/LockScreenPage'
 import { ModuleWorkspacePage } from './features/operations/ModuleWorkspacePage'
 import { NewPatientDrawer } from './features/operations/NewPatientDrawer'
+import { NotificationDrawer } from './features/operations/NotificationDrawer'
+import { ShortcutsModal } from './features/operations/ShortcutsModal'
 import { StockAlertsPage } from './features/operations/StockAlertsPage'
+import { SystemIncidentModal } from './features/operations/SystemIncidentModal'
 import { TomorrowRemindersPage } from './features/operations/TomorrowRemindersPage'
 import { OverviewPage } from './features/overview/OverviewPage'
 import { ArrivalDrawer } from './features/queue/ArrivalDrawer'
@@ -29,7 +33,7 @@ import { RecallDrawer } from './features/queue/RecallDrawer'
 import { SuspendedModal } from './features/queue/SuspendedModal'
 import { WaitingDisplayPage } from './features/queue/WaitingDisplayPage'
 import { AuthProvider } from './hooks/useAuth'
-import { ClinicStoreProvider } from './hooks/useClinicStore'
+import { ClinicStoreProvider, useClinicStore } from './hooks/useClinicStore'
 import { DashboardPage } from './pages/DashboardPage'
 import { DevUiShowcasePage } from './pages/DevUiShowcasePage'
 import { LoginPage } from './pages/LoginPage'
@@ -44,10 +48,22 @@ const queryClient = new QueryClient({
 })
 
 function AuthenticatedLayout(): React.JSX.Element {
+  const { systemIncident, closeSystemIncident, setStatusBarIssue, showToast } = useClinicStore()
+
   return (
     <AppShell>
       <Outlet />
       <GlobalSearchModal />
+      <NotificationDrawer />
+      <ShortcutsModal />
+      <SystemIncidentModal
+        incident={systemIncident}
+        onClose={closeSystemIncident}
+        onRetrySave={() => {
+          setStatusBarIssue('none')
+          showToast({ title: 'Enregistrement synchronisé', variant: 'success' })
+        }}
+      />
       <ArrivalDrawer />
       <EmergencyDrawer />
       <RecallDrawer />
@@ -269,10 +285,11 @@ function App(): React.JSX.Element {
                     }
                   />
                   {import.meta.env.DEV && <Route path="/dev/ui" element={<DevUiShowcasePage />} />}
+                  <Route path="*" element={<NotFound />} />
                 </Route>
               </Route>
 
-              <Route path="*" element={<Navigate to="/dashboard" replace />} />
+              <Route path="*" element={<Navigate to="/login" replace />} />
             </Routes>
 
             <DevRoleRouteToolbar />
