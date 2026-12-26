@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Activity, AlertTriangle, Clock, Monitor, WifiOff } from 'lucide-react'
 import { Button } from '../../components/Button'
+import { EmptyState } from '../../components/EmptyState'
 import { StatusPill } from '../../components/StatusPill'
 import { useAuth } from '../../hooks/useAuth'
 import { useClinicStore } from '../../hooks/useClinicStore'
@@ -97,63 +98,72 @@ export function QueuePage({ presetMode }: QueuePageProps): React.JSX.Element {
           </div>
 
           <div className="mt-5 divide-y divide-border">
-            {queue.map((patient, index) => (
-              <div
-                key={patient.id}
-                className="flex flex-wrap items-center justify-between gap-3 py-3.5"
-              >
-                <div className="flex min-w-[200px] flex-1 items-center gap-4">
-                  <span className="w-4 text-[14px] font-semibold text-muted">{index + 1}</span>
-                  <div className="min-w-0">
-                    <div className="text-[16px] font-semibold leading-[24px] text-ink">
-                      {patient.fullName}
+            {queue.length === 0 ? (
+              <EmptyState
+                variant="empty"
+                title="Aucun patient en attente"
+                description="Les prochaines arrivées apparaîtront dans cette liste."
+                className="shadow-none"
+              />
+            ) : (
+              queue.map((patient, index) => (
+                <div
+                  key={patient.id}
+                  className="flex flex-wrap items-center justify-between gap-3 py-3.5"
+                >
+                  <div className="flex min-w-[200px] flex-1 items-center gap-4">
+                    <span className="w-4 text-[14px] font-semibold text-muted">{index + 1}</span>
+                    <div className="min-w-0">
+                      <div className="text-[16px] font-semibold leading-[24px] text-ink">
+                        {patient.fullName}
+                      </div>
+                      <div className="text-[13px] font-medium leading-[18px] text-muted">
+                        {patient.reason}
+                      </div>
                     </div>
-                    <div className="text-[13px] font-medium leading-[18px] text-muted">
-                      {patient.reason}
-                    </div>
+                    {patient.isNewPatient && <StatusPill tone="violet">Nouveau</StatusPill>}
                   </div>
-                  {patient.isNewPatient && <StatusPill tone="violet">Nouveau</StatusPill>}
-                </div>
 
-                <div className="flex items-center gap-5">
-                  <StatusPill tone={patient.status === 'LEFT' ? 'amber' : 'teal'}>
-                    {patient.status === 'LEFT' ? 'Sorti' : 'En salle d’attente'}
-                  </StatusPill>
+                  <div className="flex items-center gap-5">
+                    <StatusPill tone={patient.status === 'LEFT' ? 'amber' : 'teal'}>
+                      {patient.status === 'LEFT' ? 'Sorti' : 'En salle d’attente'}
+                    </StatusPill>
 
-                  <span className="w-[74px] text-right text-[14px] font-semibold text-muted">
-                    {patient.waitLabel}
-                  </span>
+                    <span className="w-[74px] text-right text-[14px] font-semibold text-muted">
+                      {patient.waitLabel}
+                    </span>
 
-                  {canMoveToChair && (
-                    <div className="w-[126px] text-right">
-                      {patient.status === 'LEFT' ? (
-                        canManageQueue ? (
+                    {canMoveToChair && (
+                      <div className="w-[126px] text-right">
+                        {patient.status === 'LEFT' ? (
+                          canManageQueue ? (
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              fullWidth
+                              onClick={() => openDrawer('recall', patient.id)}
+                            >
+                              Rappeler
+                            </Button>
+                          ) : null
+                        ) : (
                           <Button
                             type="button"
                             variant="secondary"
                             size="sm"
                             fullWidth
-                            onClick={() => openDrawer('recall', patient.id)}
+                            onClick={() => handleMoveToChair(patient.id)}
                           >
-                            Rappeler
+                            Au fauteuil
                           </Button>
-                        ) : null
-                      ) : (
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          fullWidth
-                          onClick={() => handleMoveToChair(patient.id)}
-                        >
-                          Au fauteuil
-                        </Button>
-                      )}
-                    </div>
-                  )}
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4 text-[13px] text-muted">

@@ -34,6 +34,7 @@ import { useIdleLock } from '../hooks/useIdleLock'
 import { can, isAssistantReadOnly } from '../lib/permissions'
 import type { StaffRole } from '../types/auth'
 import { AvatarBadge } from './AvatarBadge'
+import { OfflineBanner } from './ContentStates'
 import { StatusBar, type StatusBarState } from './StatusBar'
 import { Toast } from './Toast'
 
@@ -263,13 +264,19 @@ export function AppShell({ children }: { children: ReactNode }): React.JSX.Eleme
     queue,
     isOffline,
     statusBarIssue,
+    notifications,
+    isSearchOpen,
+    isNotificationsOpen,
+    isShortcutsOpen,
     openSearch,
+    openNotifications,
+    openShortcuts,
+    closeShortcuts,
     openDrawer,
+    openSystemIncident,
     toastPayload,
     clearToast,
-    setOffline,
-    setStatusBarIssue,
-    showToast
+    setOffline
   } = useClinicStore()
   const location = useLocation()
   const navigate = useNavigate()
@@ -286,15 +293,73 @@ export function AppShell({ children }: { children: ReactNode }): React.JSX.Eleme
   )
 
   useEffect(() => {
+    const isTypingTarget = (target: EventTarget | null): boolean => {
+      if (!(target instanceof HTMLElement)) return false
+      const tag = target.tagName
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable
+    }
+
     const handleKeyDown = (e: KeyboardEvent): void => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
         openSearch()
+        return
+      }
+
+      if (e.ctrlKey || e.metaKey || e.altKey || isTypingTarget(e.target)) {
+        return
+      }
+
+      if (e.key === '?') {
+        e.preventDefault()
+        if (isShortcutsOpen) {
+          closeShortcuts()
+        } else {
+          openShortcuts()
+        }
+        return
+      }
+
+      if (isSearchOpen || isNotificationsOpen || isShortcutsOpen) {
+        return
+      }
+
+      const key = e.key.toLowerCase()
+      const readOnlyAssistant = persona.role === 'ASSISTANT' && isAssistantReadOnly()
+
+      if (key === 'f') {
+        e.preventDefault()
+        openSearch()
+      } else if (key === 'n' && can(persona.role, 'patients_identity') && !readOnlyAssistant) {
+        e.preventDefault()
+        openDrawer('new-patient')
+      } else if (key === 'a' && can(persona.role, 'queue') && !readOnlyAssistant) {
+        e.preventDefault()
+        openDrawer('arrival')
+      } else if (key === 'u' && can(persona.role, 'queue') && !readOnlyAssistant) {
+        e.preventDefault()
+        openDrawer('emergency')
+      } else if (key === 'p' && can(persona.role, 'payments_one')) {
+        e.preventDefault()
+        navigate('/payments')
+      } else if (key === 't') {
+        e.preventDefault()
+        navigate('/tasks')
       }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [openSearch])
+  }, [
+    closeShortcuts,
+    isNotificationsOpen,
+    isSearchOpen,
+    isShortcutsOpen,
+    navigate,
+    openDrawer,
+    openSearch,
+    openShortcuts,
+    persona.role
+  ])
 
   useEffect(() => {
     if (!toastPayload) return
@@ -312,6 +377,9 @@ export function AppShell({ children }: { children: ReactNode }): React.JSX.Eleme
 
   const navGroups = buildNavGroups(persona.role, queue.length)
   const canCreateNew = persona.role !== 'ASSISTANT'
+  const unreadNotificationCount = notifications.filter(
+    (n) => !n.read && (!n.requiredZone || can(persona.role, n.requiredZone))
+  ).length
 
   const handleNewClick = (): void => {
     if (persona.role === 'RECEPTIONIST') {
@@ -510,22 +578,21 @@ export function AppShell({ children }: { children: ReactNode }): React.JSX.Eleme
 
               <button
                 type="button"
-                onClick={() =>
-                  showToast('3 notifications actives : Rachid Kaci au fauteuil, 2 stocks bas.')
-                }
+                onClick={openNotifications}
                 aria-label="Notifications"
                 className="relative inline-flex size-[40px] cursor-pointer items-center justify-center rounded-[12px] text-muted transition hover:bg-app hover:text-ink"
               >
                 <Bell className="size-[18px]" />
-                <span className="absolute top-2 right-2 size-[6px] rounded-full bg-action" />
+                {unreadNotificationCount > 0 && (
+                  <span className="absolute top-2 right-2 size-[6px] rounded-full bg-action" />
+                )}
               </button>
 
               <button
                 type="button"
-                onClick={() =>
-                  showToast('Raccourcis : Ctrl+K Recherche globale · Verrouiller en bas à gauche.')
-                }
-                aria-label="Aide"
+                onClick={openShortcuts}
+                aria-label="Aide et raccourcis"
+                title="Raccourcis clavier (?)"
                 className="inline-flex size-[40px] cursor-pointer items-center justify-center rounded-[12px] text-muted transition hover:bg-app hover:text-ink"
               >
                 <HelpCircle className="size-[18px]" />
@@ -547,7 +614,18 @@ export function AppShell({ children }: { children: ReactNode }): React.JSX.Eleme
           </header>
 
           {/* Page Content */}
-          <main className="relative min-h-0 flex-1 overflow-y-auto px-8 py-6">{children}</main>
+          <main className="relative min-h-0 flex-1 overflow-y-auto px-8 py-6">
+            {isOffline && (
+              <div className="mx-auto mb-5 max-w-[1128px]">
+                <OfflineBanner
+                  compact
+                  actionLabel="Rétablir la synchro"
+                  onAction={() => setOffline(false)}
+                />
+              </div>
+            )}
+            {children}
+          </main>
         </div>
       </div>
 
@@ -557,19 +635,10 @@ export function AppShell({ children }: { children: ReactNode }): React.JSX.Eleme
         syncPeer={persona.syncPeer}
         onToggleOffline={() => setOffline(!isOffline)}
         onRetrySave={() => {
-          setStatusBarIssue('none')
-          showToast({ title: 'Enregistrement synchronisé', variant: 'success' })
+          openSystemIncident('save-error')
         }}
         onVerifyBackup={() => {
-          if (can(persona.role, 'backup')) {
-            navigate('/system')
-          } else {
-            showToast({
-              title: 'Sauvegarde en retard',
-              detail: 'Informez le Dentiste pour lancer la vérification.',
-              variant: 'info'
-            })
-          }
+          openSystemIncident('backup-late')
         }}
       />
 
