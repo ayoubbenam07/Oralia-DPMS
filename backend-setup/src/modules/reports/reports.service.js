@@ -13,7 +13,9 @@ function defaultPeriod() {
 }
 
 export async function getReport(reportKey, range = {}) {
-  const period = { ...defaultPeriod(), ...range };
+  const defaults = defaultPeriod();
+  const period = { from: range.to && !range.from ? `${range.to.slice(0, 7)}-01` : (range.from ?? defaults.from), to: range.from && !range.to ? range.from : (range.to ?? defaults.to) };
+  if (period.from > period.to) throw Object.assign(new Error('La période de début doit précéder la période de fin.'), { statusCode: 400 });
   const dates = bounds(period.from, period.to);
   if (['demographics', 'satisfaction', 'lab-stock'].includes(reportKey)) {
     const messages = {
@@ -155,7 +157,7 @@ export async function runBuilder(input) {
     const key = byDimension === 'category' ? (e.currentVersion?.workCategory ?? 'INCONNU') : byDimension === 'status' ? e.status : monthOf(new Date(e.presentedAt));
     const entry = buckets.get(key) ?? { presented: 0, accepted: 0 };
     entry.presented += 1;
-    if (e.status === 'ACCEPTED') entry.accepted += 1;
+    if (e.status === 'ACCEPTED' && e.acceptedAt && new Date(e.acceptedAt).getTime() < dates.end.getTime()) entry.accepted += 1;
     buckets.set(key, entry);
   }
   const rows = [...buckets.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, val]) => ({

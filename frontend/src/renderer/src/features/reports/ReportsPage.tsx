@@ -132,7 +132,7 @@ const formatValue = (key: string, value: unknown): string => {
   }
   if (key.toLowerCase().includes('percentage') || key.toLowerCase().includes('rate'))
     return `${value} %`
-  if (key.toLowerCase().includes('da') || key === 'totalDA')
+  if (key.endsWith('DA') || ['amount', 'value'].includes(key))
     return `${new Intl.NumberFormat('fr-DZ').format(value)} DA`
   return new Intl.NumberFormat('fr-DZ').format(value)
 }
@@ -153,19 +153,16 @@ function SeriesChart({
     label: String(row[labelKey] ?? '—').replaceAll('_', ' '),
     value: typeof row[valueKey] === 'number' ? (row[valueKey] as number) : 0
   }))
-  const max = Math.max(...points.map((p) => Math.abs(p.value)), 1)
+  const min = Math.min(0, ...points.map((p) => p.value))
+  const max = Math.max(0, ...points.map((p) => p.value))
+  const span = Math.max(max - min, 1)
   if (mode === 'line') {
     const step = points.length > 1 ? 580 / (points.length - 1) : 0
     const coords = points
-      .map((p, i) => `${35 + i * step},${150 - (p.value / max) * 120}`)
+      .map((p, i) => `${35 + i * step},${150 - ((p.value - min) / span) * 120}`)
       .join(' ')
     return (
-      <svg
-        role="img"
-        aria-label="Graphique linéaire"
-        viewBox="0 0 650 185"
-        className="h-52 w-full"
-      >
+      <svg role="img" aria-label="Graphique linéaire" viewBox="0 0 650 185" className="h-52 w-full">
         <path d="M35 30H615M35 70H615M35 110H615M35 150H615" stroke="#eaf1f1" />
         <polyline
           points={coords}
@@ -177,16 +174,15 @@ function SeriesChart({
         />
         {points.map((p, i) => (
           <g key={`${p.label}-${i}`}>
-            <circle cx={35 + i * step} cy={150 - (p.value / max) * 120} r="4" fill="#0f766e">
+            <circle
+              cx={35 + i * step}
+              cy={150 - ((p.value - min) / span) * 120}
+              r="4"
+              fill="#0f766e"
+            >
               <title>{`${p.label}: ${formatValue(valueKey, p.value)}`}</title>
             </circle>
-            <text
-              x={35 + i * step}
-              y="174"
-              textAnchor="middle"
-              fontSize="10"
-              fill="#5b6b73"
-            >
+            <text x={35 + i * step} y="174" textAnchor="middle" fontSize="10" fill="#5b6b73">
               {p.label.slice(0, 12)}
             </text>
           </g>
@@ -205,7 +201,9 @@ function SeriesChart({
           <div className="h-4 overflow-hidden rounded-full bg-tint">
             <div
               className="h-full rounded-full bg-teal"
-              style={{ width: `${Math.max(p.value > 0 ? 3 : 0, (Math.abs(p.value) / max) * 100)}%` }}
+              style={{
+                width: `${Math.max(p.value > 0 ? 3 : 0, (Math.abs(p.value) / max) * 100)}%`
+              }}
               title={`${p.label}: ${formatValue(valueKey, p.value)}`}
             />
           </div>
@@ -263,8 +261,9 @@ function ResultView({
         : rows
   const firstRow = chartRows[0]
   const labelKey = firstRow
-    ? (Object.keys(firstRow).find((k) => typeof firstRow[k] === 'string' && k !== 'id' && k !== 'patientId') ??
-        Object.keys(firstRow)[0])
+    ? (Object.keys(firstRow).find(
+        (k) => typeof firstRow[k] === 'string' && k !== 'id' && k !== 'patientId'
+      ) ?? Object.keys(firstRow)[0])
     : ''
   const valueKey = firstRow
     ? (Object.keys(firstRow).find(
@@ -275,8 +274,8 @@ function ResultView({
           k !== 'accepted' &&
           k !== 'versionCount'
       ) ??
-        Object.keys(firstRow).find((k) => typeof firstRow[k] === 'number' && k !== 'versionCount') ??
-        '')
+      Object.keys(firstRow).find((k) => typeof firstRow[k] === 'number' && k !== 'versionCount') ??
+      '')
     : ''
   return (
     <div className="flex flex-col gap-5">
@@ -314,39 +313,40 @@ function ResultView({
           />
         </section>
       )}
-      {rows.length > 0 && (() => {
-        const hiddenCols = new Set(['id', 'patientId', 'currentVersion'])
-        const columns = Object.keys(rows[0]).filter((key) => !hiddenCols.has(key))
-        return (
-          <section className="overflow-hidden rounded-2xl bg-card p-5 shadow-soft">
-            <h2 className="font-bold">Détail</h2>
-            <div className="mt-4 overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="text-muted">
-                  <tr>
-                    {columns.map((key) => (
-                      <th className="border-b border-border px-2 py-2" key={key}>
-                        {keyLabels[key] ?? key}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((row, index) => (
-                    <tr key={index}>
+      {rows.length > 0 &&
+        (() => {
+          const hiddenCols = new Set(['id', 'patientId', 'currentVersion'])
+          const columns = Object.keys(rows[0]).filter((key) => !hiddenCols.has(key))
+          return (
+            <section className="overflow-hidden rounded-2xl bg-card p-5 shadow-soft">
+              <h2 className="font-bold">Détail</h2>
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="text-muted">
+                    <tr>
                       {columns.map((key) => (
-                        <td className="border-b border-border px-2 py-3" key={key}>
-                          {formatValue(key, row[key])}
-                        </td>
+                        <th className="border-b border-border px-2 py-2" key={key}>
+                          {keyLabels[key] ?? key}
+                        </th>
                       ))}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        )
-      })()}
+                  </thead>
+                  <tbody>
+                    {rows.map((row, index) => (
+                      <tr key={index}>
+                        {columns.map((key) => (
+                          <td className="border-b border-border px-2 py-3" key={key}>
+                            {formatValue(key, row[key])}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )
+        })()}
       {!metrics.length && !rows.length && (
         <div className="rounded-2xl border border-border bg-app p-6 text-sm text-muted">
           Aucune donnée pour cette période. Modifiez la période pour voir d’autres résultats.
@@ -383,7 +383,12 @@ export function ReportsPage(): React.JSX.Element {
           .filter(([, value]) => typeof value !== 'object')
           .map(([metric, value]) => ({ metric, value }))
     const columns = rows.length ? Object.keys(rows[0]) : []
-    const escape = (value: unknown): string => `"${String(value ?? '').replaceAll('"', '""')}"`
+    const escape = (value: unknown): string => {
+      let text = String(value ?? '')
+      if (/^[=+@\t\r]/.test(text) || (/^-/.test(text) && !/^-?\d+(?:\.\d+)?$/.test(text)))
+        text = `'${text}`
+      return `"${text.replaceAll('"', '""')}"`
+    }
     const csv = [
       columns.map(escape).join(','),
       ...rows.map((row) => columns.map((column) => escape(row[column])).join(','))
@@ -421,7 +426,7 @@ export function ReportsPage(): React.JSX.Element {
       />
     )
   return (
-    <main className="mx-auto flex max-w-[1180px] flex-col gap-5">
+    <main id="report-print" className="mx-auto flex max-w-[1180px] flex-col gap-5">
       <header className="flex items-start gap-3">
         <FileBarChart2 className="mt-1 size-7 text-deep" />
         <div>

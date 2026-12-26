@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, Printer, Search, Wallet } from 'lucide-react'
 import { Button } from '../../components/Button'
@@ -49,6 +49,7 @@ export function PaymentsPage(): React.JSX.Element {
     paymentDate: string
   } | null>(null)
   const queryClient = useQueryClient()
+  const paymentAttempt = useRef<{ signature: string; key: string } | null>(null)
   const patients = useQuery({
     queryKey: ['finance-patients', search],
     queryFn: () => searchFinancePatients(search),
@@ -90,12 +91,21 @@ export function PaymentsPage(): React.JSX.Element {
   )
   const selectedPlan = activePlans.find((plan) => plan.id === planId) ?? activePlans[0]
   const mutation = useMutation({
-    mutationFn: createPayment,
+    mutationFn: (input: { patientId: string; treatmentPlanId: string; amountPaidDA: number }) => {
+      const signature = `${input.patientId}:${input.treatmentPlanId}:${input.amountPaidDA}`
+      if (paymentAttempt.current?.signature !== signature)
+        paymentAttempt.current = { signature, key: crypto.randomUUID() }
+      return createPayment(input, paymentAttempt.current.key)
+    },
     onSuccess: (result) => {
+      paymentAttempt.current = null
       const person = patients.data?.patients.find((item) => item.id === patientId)
       setReceipt({
         number: result.receipt?.number ?? '',
-        patientName: person ? `${person.surname} ${person.firstName}` : '',
+        patientName: String(
+          result.receipt?.snapshot?.patientName ??
+            (person ? `${person.surname} ${person.firstName}` : '')
+        ),
         amountPaidDA: result.payment.amountPaidDA,
         remainingBalanceDA: result.payment.treatmentPlan?.remainingBalanceDA ?? 0,
         paymentDate: result.payment.paymentDate
@@ -218,9 +228,11 @@ export function PaymentsPage(): React.JSX.Element {
 
   if (persona.role === 'DENTIST' && dentistView !== 'entry') {
     const values = vault.data?.monthly ?? []
-    const maxValue = Math.max(...values.map((item) => item.totalDA), 1)
+    const minValue = Math.min(0, ...values.map((item) => item.totalDA))
+    const maxValue = Math.max(0, ...values.map((item) => item.totalDA))
+    const span = Math.max(maxValue - minValue, 1)
     const points = values
-      .map((item, index) => `${18 + index * 54},${150 - (item.totalDA / maxValue) * 125}`)
+      .map((item, index) => `${18 + index * 54},${150 - ((item.totalDA - minValue) / span) * 125}`)
       .join(' ')
     const patientName = patients.data?.patients.find((patient) => patient.id === patientId)
     return (
@@ -335,8 +347,19 @@ export function PaymentsPage(): React.JSX.Element {
                   ))}
                 </tbody>
               </table>
-              {!archive.data?.length && (
-                <p className="py-4 text-sm text-muted">Aucun document trouvé.</p>
+              {archive.isError ? (
+                <div role="alert" className="py-4 text-sm text-red-text">
+                  <p>Impossible de charger les reçus.</p>
+                  <Button size="sm" variant="secondary" onClick={() => void archive.refetch()}>
+                    Réessayer
+                  </Button>
+                </div>
+              ) : archive.isLoading ? (
+                <p className="py-4 text-sm text-muted">Chargement…</p>
+              ) : (
+                !archive.data?.length && (
+                  <p className="py-4 text-sm text-muted">Aucun document trouvé.</p>
+                )
               )}
             </div>
           </section>
@@ -375,50 +398,81 @@ export function PaymentsPage(): React.JSX.Element {
         {dentistView === 'vault' && (
           <section className="grid gap-5 lg:grid-cols-[264px_minmax(0,1fr)]">
             <div className="rounded-[24px] bg-card p-6 shadow-soft">
-              <p className="text-[15px] font-bold">Encaissé aujourd’hui</p>
-              <strong className="mt-4 block text-[30px]">
-                {moneyLabel(vault.data?.today.collectedDA ?? 0)}
-              </strong>
-              <p className="mt-2 text-sm text-muted">
-                {vault.data?.today.paymentCount ?? 0} versements enregistrés
-              </p>
-              <p className="mt-5 text-xs text-muted">Soldes à recouvrer</p>
-              <strong className="mt-1 block text-lg">
-                {moneyLabel(vault.data?.unpaid.totalDA ?? 0)}
-              </strong>
+              {vault.isError ? (
+                <div role="alert" className="text-sm text-red-text">
+                  <p>Impossible de charger les données du coffre.</p>
+                  <Button size="sm" variant="secondary" onClick={() => void vault.refetch()}>
+                    Réessayer
+                  </Button>
+                </div>
+              ) : (
+                <>
+                  <p className="text-[15px] font-bold">Encaissé aujourd’hui</p>
+                  <strong className="mt-4 block text-[30px]">
+                    {moneyLabel(vault.data?.today.collectedDA ?? 0)}
+                  </strong>
+                  <p className="mt-2 text-sm text-muted">
+                    {vault.data?.today.paymentCount ?? 0} versements enregistrés
+                  </p>
+                  <p className="mt-5 text-xs text-muted">Soldes à recouvrer</p>
+                  <strong className="mt-1 block text-lg">
+                    {moneyLabel(vault.data?.unpaid.totalDA ?? 0)}
+                  </strong>
+                </>
+              )}
             </div>
             <div className="rounded-[24px] bg-card p-6 shadow-soft">
-              <p className="text-[15px] font-bold">Encaissements par mois</p>
-              <p className="mt-1 text-xs text-muted">Année en cours · en dinars algériens</p>
-              <svg
-                role="img"
-                aria-label="Tendance mensuelle des encaissements"
-                viewBox="0 0 650 180"
-                className="mt-4 h-48 w-full"
-              >
-                <path d="M18 25H632M18 67H632M18 109H632M18 151H632" stroke="#eaf1f1" />
-                <polygon
-                  points={`18,150 ${points} ${18 + Math.max(values.length - 1, 0) * 54},150`}
-                  fill="#ccfbf1"
-                />
-                <polyline
-                  points={points}
-                  fill="none"
-                  stroke="#0d9488"
-                  strokeWidth="2.5"
-                  strokeLinejoin="round"
-                  strokeLinecap="round"
-                />
-                {values.map((item, index) => (
-                  <text key={item.month} x={18 + index * 54} y="173" fontSize="10" fill="#5b6b73">
-                    {new Date(2000, item.month - 1).toLocaleDateString('fr-FR', { month: 'short' })}
-                  </text>
-                ))}
-              </svg>
+              {vault.isError ? null : (
+                <>
+                  <p className="text-[15px] font-bold">Encaissements par mois</p>
+                  <p className="mt-1 text-xs text-muted">Année en cours · en dinars algériens</p>
+                  <svg
+                    role="img"
+                    aria-label="Tendance mensuelle des encaissements"
+                    viewBox="0 0 650 180"
+                    className="mt-4 h-48 w-full"
+                  >
+                    <path d="M18 25H632M18 67H632M18 109H632M18 151H632" stroke="#eaf1f1" />
+                    <polygon
+                      points={`18,150 ${points} ${18 + Math.max(values.length - 1, 0) * 54},150`}
+                      fill="#ccfbf1"
+                    />
+                    <polyline
+                      points={points}
+                      fill="none"
+                      stroke="#0d9488"
+                      strokeWidth="2.5"
+                      strokeLinejoin="round"
+                      strokeLinecap="round"
+                    />
+                    {values.map((item, index) => (
+                      <text
+                        key={item.month}
+                        x={18 + index * 54}
+                        y="173"
+                        fontSize="10"
+                        fill="#5b6b73"
+                      >
+                        {new Date(2000, item.month - 1).toLocaleDateString('fr-FR', {
+                          month: 'short'
+                        })}
+                      </text>
+                    ))}
+                  </svg>
+                </>
+              )}
             </div>
           </section>
         )}
-        {dentistView === 'receivables' && (
+        {dentistView === 'receivables' && receivables.isError && (
+          <div role="alert" className="text-sm text-red-text">
+            <p>Impossible de charger les soldes à recouvrer.</p>
+            <Button size="sm" variant="secondary" onClick={() => void receivables.refetch()}>
+              Réessayer
+            </Button>
+          </div>
+        )}
+        {dentistView === 'receivables' && !receivables.isError && (
           <section className="grid gap-5 lg:grid-cols-[minmax(0,1.3fr)_minmax(280px,0.9fr)]">
             <div className="rounded-[24px] bg-card p-6 shadow-soft">
               <h2 className="font-bold">Ancienneté des soldes</h2>
@@ -699,7 +753,7 @@ export function PaymentsPage(): React.JSX.Element {
             </div>
           )}
           {history.isLoading && <p className="text-sm text-muted">Chargement…</p>}
-          {history.data?.payments.slice(0, 6).map((payment) => (
+          {history.data?.payments.map((payment) => (
             <div key={payment.id} className="border-b border-border pb-3">
               <div className="flex items-center justify-between">
                 <div>
@@ -769,7 +823,15 @@ export function PaymentsPage(): React.JSX.Element {
               )}
             </div>
           ))}
-          {!history.data?.payments.length && (
+          {history.isError && (
+            <div role="alert" className="text-sm text-red-text">
+              <p>Impossible de charger l’historique.</p>
+              <Button size="sm" variant="secondary" onClick={() => void history.refetch()}>
+                Réessayer
+              </Button>
+            </div>
+          )}
+          {!history.isLoading && !history.isError && !history.data?.payments.length && (
             <p className="text-sm text-muted">Aucun versement enregistré pour ce patient.</p>
           )}
           {persona.role === 'DENTIST' && (
@@ -827,6 +889,19 @@ export function PaymentsPage(): React.JSX.Element {
                     </div>
                   </div>
                 ))
+              ) : cancellationRequests.isError ? (
+                <div role="alert" className="mt-2 text-sm text-red-text">
+                  <p>Impossible de charger les demandes.</p>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => void cancellationRequests.refetch()}
+                  >
+                    Réessayer
+                  </Button>
+                </div>
+              ) : cancellationRequests.isLoading ? (
+                <p className="mt-2 text-sm text-muted">Chargement…</p>
               ) : (
                 <p className="mt-2 text-sm text-muted">Aucune demande en attente.</p>
               )}

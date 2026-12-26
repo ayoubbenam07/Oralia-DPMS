@@ -45,7 +45,7 @@ export async function getEstimates({ from, to }) {
       patientName: `${estimate.patient.surname} ${estimate.patient.firstName}`,
       status: estimate.status,
       createdAt: estimate.createdAt,
-      presentedAt: estimate.presentedAt,
+      presentedAt: estimate.versions.find((version) => version.presentedAt && version.presentedAt >= fromDate && version.presentedAt < toDate)?.presentedAt ?? estimate.presentedAt,
       acceptedAt: estimate.acceptedAt,
       startedAt: estimate.startedAt,
       completedAt: estimate.completedAt,
@@ -66,32 +66,41 @@ export async function createEstimate(data, createdById) {
 
 export async function reviseEstimate(id, data) {
   return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "TreatmentEstimate" WHERE "id" = ${id} FOR UPDATE`;
     const estimate = await tx.treatmentEstimate.findUnique({ where: { id }, include: { versions: { orderBy: { version: 'desc' }, take: 1 } } });
     if (!estimate) throw fail('Devis introuvable.', 404);
     if (['ACCEPTED', 'REJECTED', 'WITHDRAWN', 'EXPIRED'].includes(estimate.status)) throw fail('Ce devis ne peut plus être révisé.', 409);
     const nextVersion = (estimate.versions[0]?.version ?? 0) + 1;
-    await tx.treatmentEstimate.update({ where: { id }, data: { status: 'DRAFT', presentedAt: null } });
+    const claimed = await tx.treatmentEstimate.updateMany({ where: { id, status: estimate.status }, data: { status: 'DRAFT', presentedAt: null } });
+    if (claimed.count !== 1) throw fail('Le devis a été modifié. Actualisez puis réessayez.', 409);
     return tx.treatmentEstimateVersion.create({ data: { estimateId: id, version: nextVersion, workCategory: data.workCategory, description: data.description, totalPriceDA: data.totalPriceDA } });
   });
 }
 
 export async function transitionEstimate(id, status) {
-  const estimate = await prisma.treatmentEstimate.findUnique({ where: { id }, include: { versions: { orderBy: { version: 'desc' }, take: 1 } } });
+  return prisma.$transaction(async (tx) => {
+  await tx.$queryRaw`SELECT "id" FROM "TreatmentEstimate" WHERE "id" = ${id} FOR UPDATE`;
+  const estimate = await tx.treatmentEstimate.findUnique({ where: { id }, include: { versions: { orderBy: { version: 'desc' }, take: 1 } } });
   if (!estimate) throw fail('Devis introuvable.', 404);
   const now = new Date();
   if (status === 'PRESENTED' && estimate.status === 'DRAFT') {
     const current = estimate.versions[0];
     if (!current) throw fail('Le devis ne contient aucune version.', 409);
-    const updated = await prisma.treatmentEstimate.update({ where: { id }, data: { status, presentedAt: now } });
-    await prisma.treatmentEstimateVersion.update({ where: { id: current.id }, data: { presentedAt: now } });
+    const claimed = await tx.treatmentEstimate.updateMany({ where: { id, status: 'DRAFT' }, data: { status, presentedAt: now } });
+    if (claimed.count !== 1) throw fail('Le devis a été modifié. Actualisez puis réessayez.', 409);
+    await tx.treatmentEstimateVersion.update({ where: { id: current.id }, data: { presentedAt: now } });
+    const updated = await tx.treatmentEstimate.findUnique({ where: { id } });
     return updated;
   }
   if (['ACCEPTED', 'REJECTED', 'WITHDRAWN', 'EXPIRED'].includes(status) && estimate.status === 'PRESENTED') {
-    return prisma.treatmentEstimate.update({ where: { id }, data: { status, ...(status === 'ACCEPTED' ? { acceptedAt: now } : {}) } });
+    const updated = await tx.treatmentEstimate.updateMany({ where: { id, status: 'PRESENTED' }, data: { status, ...(status === 'ACCEPTED' ? { acceptedAt: now } : {}) } });
+    if (updated.count !== 1) throw fail('Le devis a été modifié. Actualisez puis réessayez.', 409);
+    return tx.treatmentEstimate.findUnique({ where: { id } });
   }
-  if (status === 'STARTED' && estimate.status === 'ACCEPTED' && !estimate.startedAt) return prisma.treatmentEstimate.update({ where: { id }, data: { startedAt: now } });
-  if (status === 'COMPLETED' && estimate.startedAt && !estimate.completedAt) return prisma.treatmentEstimate.update({ where: { id }, data: { completedAt: now } });
+  if (status === 'STARTED' && estimate.status === 'ACCEPTED' && !estimate.startedAt) { const updated = await tx.treatmentEstimate.updateMany({ where: { id, status: 'ACCEPTED', startedAt: null }, data: { startedAt: now } }); if (updated.count !== 1) throw fail('Transition de statut non autorisée.', 409); return tx.treatmentEstimate.findUnique({ where: { id } }); }
+  if (status === 'COMPLETED' && estimate.startedAt && !estimate.completedAt) { const updated = await tx.treatmentEstimate.updateMany({ where: { id, startedAt: estimate.startedAt, completedAt: null }, data: { completedAt: now } }); if (updated.count !== 1) throw fail('Transition de statut non autorisée.', 409); return tx.treatmentEstimate.findUnique({ where: { id } }); }
   throw fail('Transition de statut non autorisée.', 409);
+  });
 }
 
 export async function createCareSheet({ patientId, actId, sessionDate, organism }, preparedById) {

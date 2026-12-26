@@ -1,5 +1,8 @@
 import prisma from '../../config/db.js';
 import { resolvePaymentAmount } from '../../utils/codedNotes.util.js';
+import { lockCashSession } from '../cashflow/cash-session-lock.js';
+
+const algeriaDate = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Algiers' }).format(new Date());
 
 export async function createPayment(data, recordedById, idempotencyKey) {
   const {
@@ -16,6 +19,8 @@ export async function createPayment(data, recordedById, idempotencyKey) {
 
   // Use a transaction for atomic ledger update and TreatmentPlan recalculation
   const result = await prisma.$transaction(async (tx) => {
+    const paymentDay = algeriaDate();
+    await lockCashSession(tx, paymentDay);
     if (idempotencyKey) {
       const prior = await tx.payment.findUnique({ where: { idempotencyKey }, include: { receipt: true } });
       if (prior) {
@@ -24,6 +29,10 @@ export async function createPayment(data, recordedById, idempotencyKey) {
         }
         return { payment: prior, receipt: prior.receipt, replayed: true };
       }
+    }
+    const cashSession = await tx.cashSession.findUnique({ where: { sessionDate: new Date(`${paymentDay}T00:00:00.000Z`) }, select: { status: true } });
+    if (cashSession?.status === 'CLOSED') {
+      const error = new Error('Cette caisse est déjà clôturée.'); error.statusCode = 409; throw error;
     }
     // 1. Verify treatment plan
     const plan = await tx.treatmentPlan.findUnique({
@@ -122,6 +131,12 @@ export async function createPayment(data, recordedById, idempotencyKey) {
         isCompleted: updatedPlan.isCompleted,
       },
     };
+  }).catch(async (originalError) => {
+    if (!idempotencyKey) throw originalError;
+    const prior = await prisma.payment.findUnique({ where: { idempotencyKey }, include: { receipt: true, treatmentPlan: { select: { id: true, totalPriceDA: true, totalPaidDA: true, remainingBalanceDA: true, isCompleted: true } } } });
+    if (!prior) throw originalError;
+    if (prior.patientId !== patientId || prior.treatmentPlanId !== treatmentPlanId || prior.amountPaidDA !== resolved.amountPaidDA) throw originalError;
+    return { payment: prior, receipt: prior.receipt, replayed: true, treatmentPlan: prior.treatmentPlan };
   });
 
   return result;
@@ -169,7 +184,12 @@ export async function requestCancellation(paymentId, reason, requestedById) {
   });
   if (existing?.status === 'APPROVED') { const error = new Error('This payment has already been cancelled'); error.statusCode = 409; throw error; }
   if (existing?.status === 'PENDING') { const error = new Error('A cancellation request is already pending'); error.statusCode = 409; throw error; }
-  return prisma.paymentCancellationRequest.create({ data: { paymentId, reason: reason.trim(), requestedById } });
+  try {
+    return await prisma.paymentCancellationRequest.create({ data: { paymentId, reason: reason.trim(), requestedById } });
+  } catch (err) {
+    if (err.code === 'P2002') { const conflict = new Error('A cancellation request is already pending'); conflict.statusCode = 409; throw conflict; }
+    throw err;
+  }
 }
 
 export async function getCancellationRequests() {
@@ -183,6 +203,10 @@ export async function reviewCancellation(requestId, { status, reason }, reviewed
       include: { payment: { include: { reversal: { select: { id: true } } } } },
     });
     if (!request) { const error = new Error('Cancellation request not found'); error.statusCode = 404; throw error; }
+    const paymentDay = algeriaDate();
+    await lockCashSession(tx, paymentDay);
+    const cashSession = await tx.cashSession.findUnique({ where: { sessionDate: new Date(`${paymentDay}T00:00:00.000Z`) }, select: { status: true } });
+    if (status === 'APPROVED' && cashSession?.status === 'CLOSED') { const error = new Error('Cette caisse est déjà clôturée.'); error.statusCode = 409; throw error; }
     if (request.status !== 'PENDING') { const error = new Error('This cancellation request has already been reviewed'); error.statusCode = 409; throw error; }
     if (status === 'APPROVED') {
       if (request.payment.reversalOfId || request.payment.reversal) {

@@ -106,7 +106,7 @@ export function CashflowPage(): React.JSX.Element {
             {view === 'close'
               ? `${new Date(`${sessionDate}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · Espèces uniquement`
               : view === 'expenses'
-                ? `${month} · ${money(expenses.data?.totalDA ?? 0)} enregistrés`
+                ? `${month} · ${expenses.isError ? 'données indisponibles' : `${money(expenses.data?.totalDA ?? 0)} enregistrés`}`
                 : view === 'profitability'
                   ? `${new Date(`${month}-01T12:00:00`).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })} · Recettes moins dépenses`
                   : 'Tarifs de référence du cabinet · DA'}
@@ -165,6 +165,13 @@ export function CashflowPage(): React.JSX.Element {
           </div>
           {cashClose.isLoading ? (
             <p className="text-sm text-muted">Calcul du rapprochement…</p>
+          ) : cashClose.isError ? (
+            <div role="alert" className="text-sm text-red-text">
+              <p>Impossible de charger le rapprochement.</p>
+              <Button size="sm" variant="secondary" onClick={() => void cashClose.refetch()}>
+                Réessayer
+              </Button>
+            </div>
           ) : (
             <div className="flex flex-col gap-3">
               {[
@@ -348,7 +355,16 @@ export function CashflowPage(): React.JSX.Element {
                   ))}
                 </tbody>
               </table>
-              {!expenses.data?.expenses.length && (
+              {expenses.isLoading && <p className="py-4 text-sm text-muted">Chargement…</p>}
+              {expenses.isError && (
+                <div role="alert" className="py-4 text-sm text-red-text">
+                  <p>Impossible de charger les dépenses.</p>
+                  <Button size="sm" variant="secondary" onClick={() => void expenses.refetch()}>
+                    Réessayer
+                  </Button>
+                </div>
+              )}
+              {!expenses.isLoading && !expenses.isError && !expenses.data?.expenses.length && (
                 <p className="py-4 text-sm text-muted">
                   Aucune dépense enregistrée pour cette période.
                 </p>
@@ -372,33 +388,52 @@ export function CashflowPage(): React.JSX.Element {
             </label>
           </div>
           <p className="mt-1 text-xs text-muted">En dinars algériens</p>
-          {profitability.data && (
-            <div className="mt-8 grid h-[280px] grid-cols-3 items-end gap-8 border-b border-border px-6 sm:px-16">
-              {[
-                { label: 'Recettes', value: profitability.data.revenueDA, fill: 'bg-action' },
-                { label: 'Dépenses', value: -profitability.data.expensesDA, fill: 'bg-rose' },
-                { label: 'Résultat', value: profitability.data.resultDA, fill: 'bg-mint' }
-              ].map((item) => {
-                const max = Math.max(
-                  profitability.data.revenueDA,
-                  profitability.data.expensesDA,
-                  Math.abs(profitability.data.resultDA),
-                  1
-                )
-                const height = Math.max(12, (Math.abs(item.value) / max) * 245)
-                return (
-                  <div key={item.label} className="flex h-full flex-col justify-end text-center">
-                    <div
-                      className={`mx-auto flex w-full max-w-32 items-start justify-center rounded-t-lg p-2 text-xs font-bold text-ink ${item.fill}`}
-                      style={{ height: `${height}px` }}
-                    >
-                      {money(Math.abs(item.value))}
-                    </div>
-                    <p className="py-3 text-sm text-muted">{item.label}</p>
-                  </div>
-                )
-              })}
+          {profitability.isLoading ? (
+            <p className="mt-6 text-sm text-muted">Chargement…</p>
+          ) : profitability.isError ? (
+            <div role="alert" className="mt-6 text-sm text-red-text">
+              <p>Impossible de charger le résultat.</p>
+              <Button size="sm" variant="secondary" onClick={() => void profitability.refetch()}>
+                Réessayer
+              </Button>
             </div>
+          ) : (
+            profitability.data && (
+              <div className="mt-8 grid h-[280px] grid-cols-3 items-end gap-8 border-b border-border px-6 sm:px-16">
+                {[
+                  { label: 'Recettes', value: profitability.data.revenueDA, fill: 'bg-action' },
+                  { label: 'Dépenses', value: -profitability.data.expensesDA, fill: 'bg-rose' },
+                  { label: 'Résultat', value: profitability.data.resultDA, fill: 'bg-mint' }
+                ].map((item) => {
+                  const max = Math.max(
+                    profitability.data.revenueDA,
+                    profitability.data.expensesDA,
+                    Math.abs(profitability.data.resultDA),
+                    1
+                  )
+                  const height = Math.max(12, (Math.abs(item.value) / max) * 245)
+                  return (
+                    <div key={item.label} className="flex h-full flex-col justify-end text-center">
+                      <div
+                        className={`mx-auto flex w-full max-w-32 items-start justify-center rounded-t-lg p-2 text-xs font-bold text-ink ${item.fill}`}
+                        style={{ height: `${height}px` }}
+                      >
+                        <span
+                          className={
+                            item.label === 'Résultat' && item.value < 0 ? 'text-red-text' : ''
+                          }
+                        >
+                          {item.label === 'Résultat'
+                            ? money(item.value)
+                            : money(Math.abs(item.value))}
+                        </span>
+                      </div>
+                      <p className="py-3 text-sm text-muted">{item.label}</p>
+                    </div>
+                  )
+                })}
+              </div>
+            )
           )}
         </section>
       )}
@@ -428,7 +463,16 @@ export function CashflowPage(): React.JSX.Element {
                 ))}
               </tbody>
             </table>
-            {!clinicActs.data?.length && (
+            {clinicActs.isLoading && <p className="py-4 text-sm text-muted">Chargement…</p>}
+            {clinicActs.isError && (
+              <div role="alert" className="py-4 text-sm text-red-text">
+                <p>Impossible de charger les actes.</p>
+                <Button size="sm" variant="secondary" onClick={() => void clinicActs.refetch()}>
+                  Réessayer
+                </Button>
+              </div>
+            )}
+            {!clinicActs.isLoading && !clinicActs.isError && !clinicActs.data?.length && (
               <p className="py-4 text-sm text-muted">
                 Aucun acte de référence n’est encore configuré.
               </p>

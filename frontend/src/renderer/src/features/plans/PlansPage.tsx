@@ -111,9 +111,8 @@ export function PlansPage(): React.JSX.Element {
         organism: organism.trim()
       }),
     onSuccess: (result) => {
-      const patient = patients.data?.patients.find((item) => item.id === selectedPatient)
       setPrepared({
-        patient: `${patient?.surname ?? ''} ${patient?.firstName ?? ''}`.trim(),
+        patient: result.snapshot.patientName,
         act: result.actName,
         category: result.actCategory,
         date: result.sessionDate,
@@ -160,22 +159,36 @@ export function PlansPage(): React.JSX.Element {
       </nav>
       {view === 'estimates' && (
         <>
-          <section className="grid gap-4 sm:grid-cols-3">
-            <div className="rounded-[20px] bg-card p-5 shadow-soft">
-              <p className="text-sm text-muted">Devis présentés</p>
-              <strong className="mt-2 block text-2xl">{estimates.data?.presentedCount ?? 0}</strong>
+          {estimates.isError && (
+            <div role="alert" className="text-sm text-red-text">
+              <p>Impossible de charger les devis.</p>
+              <Button size="sm" variant="secondary" onClick={() => void estimates.refetch()}>
+                Réessayer
+              </Button>
             </div>
-            <div className="rounded-[20px] bg-card p-5 shadow-soft">
-              <p className="text-sm text-muted">Devis acceptés</p>
-              <strong className="mt-2 block text-2xl">{estimates.data?.acceptedCount ?? 0}</strong>
-            </div>
-            <div className="rounded-[20px] bg-card p-5 shadow-soft">
-              <p className="text-sm text-muted">Taux d’acceptation</p>
-              <strong className="mt-2 block text-2xl text-deep">
-                {estimates.data?.acceptancePercentage ?? 0} %
-              </strong>
-            </div>
-          </section>
+          )}
+          {!estimates.isError && !estimates.isLoading && (
+            <section className="grid gap-4 sm:grid-cols-3">
+              <div className="rounded-[20px] bg-card p-5 shadow-soft">
+                <p className="text-sm text-muted">Devis présentés</p>
+                <strong className="mt-2 block text-2xl">
+                  {estimates.data?.presentedCount ?? 0}
+                </strong>
+              </div>
+              <div className="rounded-[20px] bg-card p-5 shadow-soft">
+                <p className="text-sm text-muted">Devis acceptés</p>
+                <strong className="mt-2 block text-2xl">
+                  {estimates.data?.acceptedCount ?? 0}
+                </strong>
+              </div>
+              <div className="rounded-[20px] bg-card p-5 shadow-soft">
+                <p className="text-sm text-muted">Taux d’acceptation</p>
+                <strong className="mt-2 block text-2xl text-deep">
+                  {estimates.data?.acceptancePercentage ?? 0} %
+                </strong>
+              </div>
+            </section>
+          )}
           <section className="rounded-[24px] bg-card p-6 shadow-soft">
             <h2 className="text-[15px] font-bold">Nouveau devis</h2>
             <div className="mt-4 grid gap-3 md:grid-cols-2">
@@ -317,7 +330,8 @@ export function PlansPage(): React.JSX.Element {
                   })}
                 </tbody>
               </table>
-              {!estimates.data?.estimates.length && (
+              {estimates.isLoading && <p className="py-4 text-sm text-muted">Chargement…</p>}
+              {!estimates.isLoading && !estimates.isError && !estimates.data?.estimates.length && (
                 <p className="py-4 text-sm text-muted">Aucun devis présenté sur cette période.</p>
               )}
             </div>

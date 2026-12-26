@@ -1,6 +1,10 @@
 import * as cashflowService from './cashflow.service.js';
 
-const respond = (res, action) => action().then((result) => res.status(200).json(result)).catch((err) => res.status(err.statusCode || 500).json({ error: err.message }));
+const respond = (res, action) => action().then((result) => res.status(200).json(result)).catch((err) => {
+  if (err.statusCode) return res.status(err.statusCode).json({ error: err.message });
+  console.error('Cashflow request failed:', err);
+  return res.status(500).json({ error: 'Internal Server Error' });
+});
 export const submitCashCount = (req, res) => respond(res, () => cashflowService.submitCashCount(req.body.sessionDate, req.body.countedAmountDA, req.user.id));
 export const getCashClose = (req, res) => respond(res, () => cashflowService.getCashClose(req.query.sessionDate));
 export const closeCash = (req, res) => respond(res, () => cashflowService.closeCash(req.body.sessionDate, req.user.id));

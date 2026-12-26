@@ -84,15 +84,18 @@ export async function getPatientPayments(patientId: string): Promise<PatientPaym
   const { data } = await apiClient.get<PatientPaymentsResult>(`/payments/patient/${patientId}`)
   return data
 }
-export async function createPayment(input: {
-  patientId: string
-  treatmentPlanId: string
-  amountPaidDA: number
-}): Promise<{ payment: PaymentRecord; receipt: PaymentRecord['receipt'] }> {
+export async function createPayment(
+  input: {
+    patientId: string
+    treatmentPlanId: string
+    amountPaidDA: number
+  },
+  idempotencyKey: string
+): Promise<{ payment: PaymentRecord; receipt: PaymentRecord['receipt'] }> {
   const { data } = await apiClient.post(
     '/payments',
     { ...input, paymentMethod: 'CASH' },
-    { headers: { 'Idempotency-Key': crypto.randomUUID() } }
+    { headers: { 'Idempotency-Key': idempotencyKey } }
   )
   return data
 }

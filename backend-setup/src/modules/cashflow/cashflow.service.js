@@ -1,4 +1,5 @@
 import prisma from '../../config/db.js';
+import { lockCashSession } from './cash-session-lock.js';
 
 const LOCAL_OFFSET = '+01:00';
 const algeriaDate = (date = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Algiers' }).format(date);
@@ -27,6 +28,7 @@ export async function submitCashCount(sessionDate, countedAmountDA, staffId) {
   if (sessionDate > algeriaDate()) throw error('La déclaration ne peut pas être datée dans le futur.', 400);
   const day = dbDate(sessionDate);
   const session = await prisma.$transaction(async (tx) => {
+    await lockCashSession(tx, sessionDate);
     const current = await tx.cashSession.findUnique({ where: { sessionDate: day }, select: { id: true, status: true } });
     if (current?.status === 'CLOSED') throw error('Cette caisse est déjà clôturée.', 409);
     if (!current) {
@@ -61,6 +63,7 @@ export async function getCashClose(sessionDate) {
 
 export async function closeCash(sessionDate, staffId) {
   return prisma.$transaction(async (tx) => {
+    await lockCashSession(tx, sessionDate);
     const day = dbDate(sessionDate);
     const session = await tx.cashSession.findUnique({ where: { sessionDate: day } });
     if (!session?.countedAmountDA && session?.countedAmountDA !== 0) throw error('Une déclaration de montant compté est requise avant la clôture.', 409);
@@ -74,10 +77,10 @@ export async function closeCash(sessionDate, staffId) {
     const expectedAmountDA = session.openingFloatDA + (payments._sum.amountPaidDA ?? 0) - (expenses._sum.amountDA ?? 0);
     const varianceDA = session.countedAmountDA - expectedAmountDA;
     const closed = await tx.cashSession.updateMany({
-      where: { id: session.id, status: 'OPEN' },
+      where: { id: session.id, status: 'OPEN', countedAmountDA: session.countedAmountDA },
       data: { expectedAmountDA, varianceDA, status: 'CLOSED', closedById: staffId, closedAt: new Date() },
     });
-    if (closed.count !== 1) throw error('Cette caisse est déjà clôturée.', 409);
+    if (closed.count !== 1) throw error('La caisse a été modifiée pendant la clôture. Réessayez.', 409);
     return tx.cashSession.findUnique({ where: { id: session.id } });
   });
 }
@@ -123,16 +126,24 @@ export async function getClinicActs() {
 }
 
 export async function addExpense(data, staffId) {
-  const session = await prisma.cashSession.findUnique({ where: { sessionDate: dbDate(data.occurrenceDate) }, select: { id: true, status: true } });
-  if (session?.status === 'CLOSED') throw error('Les dépenses d’une caisse clôturée ne peuvent pas être modifiées.', 409);
-  return prisma.expense.create({ data: { ...data, occurrenceDate: dbDate(data.occurrenceDate), recordedById: staffId, cashSessionId: session?.id ?? null } });
+  return prisma.$transaction(async (tx) => {
+    await lockCashSession(tx, data.occurrenceDate);
+    const session = await tx.cashSession.findUnique({ where: { sessionDate: dbDate(data.occurrenceDate) }, select: { id: true, status: true } });
+    if (session?.status === 'CLOSED') throw error('Les dépenses d’une caisse clôturée ne peuvent pas être modifiées.', 409);
+    return tx.expense.create({ data: { ...data, occurrenceDate: dbDate(data.occurrenceDate), recordedById: staffId, cashSessionId: session?.id ?? null } });
+  });
 }
 
 export async function voidExpense(id, staffId) {
+  const initial = await prisma.expense.findUnique({ where: { id }, select: { occurrenceDate: true } });
+  if (!initial) throw error('Dépense introuvable.', 404);
+  const occurrenceDay = initial.occurrenceDate.toISOString().slice(0, 10);
   return prisma.$transaction(async (tx) => {
-    const expense = await tx.expense.findUnique({ where: { id }, include: { cashSession: true } });
+    await lockCashSession(tx, occurrenceDay);
+    const expense = await tx.expense.findUnique({ where: { id } });
     if (!expense) throw error('Dépense introuvable.', 404);
-    if (expense.cashSession?.status === 'CLOSED') throw error('Une dépense d’une caisse clôturée ne peut pas être corrigée ici.', 409);
+    const session = await tx.cashSession.findUnique({ where: { sessionDate: dbDate(occurrenceDay) }, select: { status: true } });
+    if (session?.status === 'CLOSED') throw error('Une dépense d’une caisse clôturée ne peut pas être corrigée ici.', 409);
     if (expense.isVoided) throw error('Cette dépense est déjà annulée.', 409);
     const updated = await tx.expense.updateMany({
       where: { id, isVoided: false },
