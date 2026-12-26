@@ -22,3 +22,10 @@ export const paymentTotalsQuery = z.object({
   date: z.string().optional(),
 });
 
+export const cancellationRequestSchema = z.object({ reason: z.string().trim().min(1).max(500) });
+export const cancellationReviewSchema = z.object({
+  status: z.enum(['APPROVED', 'REJECTED']),
+  reason: z.string().trim().min(1).max(500),
+});
+export const receiptArchiveQuery = z.object({ search: z.string().trim().max(120).optional().default('') });
+

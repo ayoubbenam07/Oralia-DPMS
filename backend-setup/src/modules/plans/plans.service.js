@@ -1,0 +1,94 @@
+import prisma from '../../config/db.js';
+
+const fail = (message, statusCode) => Object.assign(new Error(message), { statusCode });
+const dateValue = (value) => new Date(`${value}T00:00:00.000Z`);
+
+export async function getClinicActs() {
+  const today = dateValue(new Date().toISOString().slice(0, 10));
+  return prisma.clinicAct.findMany({ where: { effectiveFrom: { lte: today }, OR: [{ effectiveUntil: null }, { effectiveUntil: { gt: today } }] }, orderBy: { name: 'asc' }, select: { id: true, name: true, category: true, tariffDA: true } });
+}
+
+export async function getEstimates({ from, to }) {
+  const fromDate = from ? dateValue(from) : new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+  const toDate = to ? new Date(dateValue(to).getTime() + 86400000) : new Date();
+  const estimates = await prisma.treatmentEstimate.findMany({
+    where: { versions: { some: { presentedAt: { gte: fromDate, lt: toDate } } } },
+    include: { patient: { select: { id: true, surname: true, firstName: true } }, versions: { orderBy: { version: 'desc' } } },
+    orderBy: { presentedAt: 'desc' },
+  });
+  const presentedVersions = estimates.flatMap((estimate) => estimate.versions.filter((version) => version.presentedAt && version.presentedAt >= fromDate && version.presentedAt < toDate));
+  const acceptedCount = estimates.filter((estimate) => estimate.status === 'ACCEPTED' && estimate.acceptedAt && estimate.acceptedAt < toDate).length;
+  return {
+    period: { from: fromDate.toISOString(), to: toDate.toISOString() },
+    presentedCount: presentedVersions.length,
+    acceptedCount,
+    acceptancePercentage: presentedVersions.length ? Math.round((acceptedCount / presentedVersions.length) * 100) : 0,
+    estimates: estimates.map((estimate) => ({
+      id: estimate.id,
+      patientId: estimate.patientId,
+      patientName: `${estimate.patient.surname} ${estimate.patient.firstName}`,
+      status: estimate.status,
+      createdAt: estimate.createdAt,
+      presentedAt: estimate.presentedAt,
+      acceptedAt: estimate.acceptedAt,
+      startedAt: estimate.startedAt,
+      completedAt: estimate.completedAt,
+      currentVersion: estimate.versions[0] ?? null,
+      versionCount: estimate.versions.length,
+    })),
+  };
+}
+
+export async function createEstimate(data, createdById) {
+  const patient = await prisma.patient.findUnique({ where: { id: data.patientId }, select: { id: true } });
+  if (!patient) throw fail('Patient introuvable.', 404);
+  return prisma.treatmentEstimate.create({
+    data: { patientId: data.patientId, createdById, versions: { create: { version: 1, workCategory: data.workCategory, description: data.description, totalPriceDA: data.totalPriceDA } } },
+    include: { versions: true },
+  });
+}
+
+export async function reviseEstimate(id, data) {
+  return prisma.$transaction(async (tx) => {
+    const estimate = await tx.treatmentEstimate.findUnique({ where: { id }, include: { versions: { orderBy: { version: 'desc' }, take: 1 } } });
+    if (!estimate) throw fail('Devis introuvable.', 404);
+    if (['ACCEPTED', 'REJECTED', 'WITHDRAWN', 'EXPIRED'].includes(estimate.status)) throw fail('Ce devis ne peut plus être révisé.', 409);
+    const nextVersion = (estimate.versions[0]?.version ?? 0) + 1;
+    await tx.treatmentEstimate.update({ where: { id }, data: { status: 'DRAFT', presentedAt: null } });
+    return tx.treatmentEstimateVersion.create({ data: { estimateId: id, version: nextVersion, workCategory: data.workCategory, description: data.description, totalPriceDA: data.totalPriceDA } });
+  });
+}
+
+export async function transitionEstimate(id, status) {
+  const estimate = await prisma.treatmentEstimate.findUnique({ where: { id }, include: { versions: { orderBy: { version: 'desc' }, take: 1 } } });
+  if (!estimate) throw fail('Devis introuvable.', 404);
+  const now = new Date();
+  if (status === 'PRESENTED' && estimate.status === 'DRAFT') {
+    const current = estimate.versions[0];
+    if (!current) throw fail('Le devis ne contient aucune version.', 409);
+    const updated = await prisma.treatmentEstimate.update({ where: { id }, data: { status, presentedAt: now } });
+    await prisma.treatmentEstimateVersion.update({ where: { id: current.id }, data: { presentedAt: now } });
+    return updated;
+  }
+  if (['ACCEPTED', 'REJECTED', 'WITHDRAWN', 'EXPIRED'].includes(status) && estimate.status === 'PRESENTED') {
+    return prisma.treatmentEstimate.update({ where: { id }, data: { status, ...(status === 'ACCEPTED' ? { acceptedAt: now } : {}) } });
+  }
+  if (status === 'STARTED' && estimate.status === 'ACCEPTED') return prisma.treatmentEstimate.update({ where: { id }, data: { startedAt: now } });
+  if (status === 'COMPLETED' && estimate.startedAt) return prisma.treatmentEstimate.update({ where: { id }, data: { completedAt: now } });
+  throw fail('Transition de statut non autorisée.', 409);
+}
+
+export async function createCareSheet({ patientId, actId, sessionDate, organism }, preparedById) {
+  const [patient, act] = await Promise.all([
+    prisma.patient.findUnique({ where: { id: patientId }, select: { id: true, surname: true, firstName: true } }),
+    prisma.clinicAct.findUnique({ where: { id: actId } }),
+  ]);
+  if (!patient) throw fail('Patient introuvable.', 404);
+  if (!act) throw fail('Acte de référence introuvable.', 404);
+  const snapshot = { patientName: `${patient.surname} ${patient.firstName}`, actName: act.name, actCategory: act.category, sessionDate, organism };
+  return prisma.careSheet.create({ data: { patientId, actName: act.name, actCategory: act.category, sessionDate: dateValue(sessionDate), organism, preparedById, snapshot } });
+}
+
+export async function getCareSheets(patientId) {
+  return prisma.careSheet.findMany({ where: patientId ? { patientId } : undefined, orderBy: { createdAt: 'desc' }, take: 100, include: { patient: { select: { surname: true, firstName: true } } } });
+}

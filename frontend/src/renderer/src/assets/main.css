@@ -38,3 +38,52 @@ body {
   color: var(--color-ink);
   -webkit-font-smoothing: antialiased;
 }
+
+@media print {
+  @page {
+    size: A5 portrait;
+    margin: 14mm;
+  }
+
+  @page care-sheet {
+    size: A4 portrait;
+    margin: 16mm;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  #receipt-print,
+  #receipt-print *,
+  #care-sheet-print,
+  #care-sheet-print * {
+    visibility: visible !important;
+  }
+
+  #receipt-print {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    min-height: 100%;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+  }
+
+  #care-sheet-print {
+    page: care-sheet;
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    min-height: 100%;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+  }
+
+  #receipt-print .print-hidden,
+  #care-sheet-print .print-hidden {
+    display: none !important;
+  }
+}
