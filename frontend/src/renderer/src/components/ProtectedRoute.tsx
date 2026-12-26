@@ -1,4 +1,4 @@
-import { Navigate, Outlet, useNavigate } from 'react-router-dom'
+import { Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowLeft, ShieldAlert } from 'lucide-react'
 import { useAuth } from '../hooks/useAuth'
 import { can, type PermissionZone } from '../lib/permissions'
@@ -16,8 +16,9 @@ export function ProtectedRoute({
   requiredZone,
   deniedTitle = 'Accès réservé à votre rôle'
 }: ProtectedRouteProps): React.JSX.Element {
-  const { isAuthenticated, user, isLocked } = useAuth()
+  const { isAuthenticated, user, isLocked, needsRecoveryCheck } = useAuth()
   const navigate = useNavigate()
+  const location = useLocation()
 
   if (!isAuthenticated || !user) {
     return <Navigate to="/login" replace />
@@ -25,6 +26,10 @@ export function ProtectedRoute({
 
   if (isLocked) {
     return <Navigate to="/lock" replace />
+  }
+
+  if (needsRecoveryCheck && location.pathname !== '/recovery') {
+    return <Navigate to="/recovery" replace />
   }
 
   const roleAllowed = !allowedRoles || allowedRoles.includes(user.role)

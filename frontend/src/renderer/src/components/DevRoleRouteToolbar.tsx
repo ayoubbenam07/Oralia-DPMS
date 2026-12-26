@@ -277,6 +277,59 @@ function DevRoleRouteToolbarInner(): React.JSX.Element {
         logout()
         navigate('/login')
       }
+    },
+    {
+      code: 'A2',
+      label: 'Mdp oublié',
+      active: location.pathname === '/forgot-password',
+      action: () => navigate('/forgot-password')
+    },
+    {
+      code: 'A3',
+      label: '1ère conn.',
+      active: location.pathname === '/first-login',
+      action: () => navigate('/first-login')
+    },
+    {
+      code: 'A5',
+      label: 'Expirée',
+      active: location.pathname === '/session-expired',
+      action: () => navigate('/session-expired')
+    },
+    {
+      code: 'A6',
+      label: 'Reprise OK',
+      active: location.pathname === '/recovery',
+      action: () => {
+        enterDevBypass()
+        navigate('/recovery', { state: { mode: 'verified' } })
+      }
+    },
+    {
+      code: 'A6b',
+      label: 'Saisie inc.',
+      action: () => {
+        enterDevBypass()
+        navigate('/recovery', { state: { mode: 'incomplete' } })
+      }
+    },
+    {
+      code: 'A7',
+      label: 'Visite',
+      active: location.pathname === '/welcome',
+      action: () => {
+        enterDevBypass()
+        navigate('/welcome')
+      }
+    },
+    {
+      code: 'A8',
+      label: 'MàJ',
+      active: location.pathname === '/maintenance',
+      action: () => {
+        enterDevBypass()
+        navigate('/maintenance')
+      }
     }
   ]
 

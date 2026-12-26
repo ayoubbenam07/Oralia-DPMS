@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
   BarChart3,
@@ -30,6 +30,7 @@ import {
 import traceToothIcon from '../assets/trace-tooth.svg'
 import { useAuth } from '../hooks/useAuth'
 import { useClinicStore } from '../hooks/useClinicStore'
+import { useIdleLock } from '../hooks/useIdleLock'
 import { can, isAssistantReadOnly } from '../lib/permissions'
 import type { StaffRole } from '../types/auth'
 import { AvatarBadge } from './AvatarBadge'
@@ -257,7 +258,7 @@ function isRouteActive(pathname: string, itemPath: string): boolean {
 }
 
 export function AppShell({ children }: { children: ReactNode }): React.JSX.Element {
-  const { persona, logout, lockSession } = useAuth()
+  const { persona, isLocked, logout, lockSession } = useAuth()
   const {
     queue,
     isOffline,
@@ -272,6 +273,13 @@ export function AppShell({ children }: { children: ReactNode }): React.JSX.Eleme
   } = useClinicStore()
   const location = useLocation()
   const navigate = useNavigate()
+
+  const handleIdleLock = useCallback(() => {
+    lockSession()
+    navigate('/lock', { replace: true })
+  }, [lockSession, navigate])
+
+  useIdleLock({ enabled: !isLocked, onIdleLock: handleIdleLock })
 
   const [collapsed, setCollapsed] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth <= 1280 : false

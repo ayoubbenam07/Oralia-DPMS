@@ -1,13 +1,23 @@
-import { createContext, useContext, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import { TOKEN_KEY } from '../api/client'
 import { staffLogin } from '../api/auth.api'
 import { DEV_PERSONAS } from '../data/clinicMockData'
+import {
+  clearSessionCrashFlag,
+  markSessionActiveForCrashDetection,
+  wasUncleanShutdown
+} from '../lib/accessSettings'
 import type { LoginRequest, StaffRole, StaffUser } from '../types/auth'
 import type { DevPersona } from '../types/clinic'
 
 const USER_KEY = 'oralia_staff_user'
 const DEV_ROLE_KEY = 'oralia_dev_role'
 const DEV_TOKEN = 'dev-bypass-token'
+
+/**
+ * Dev bypass is strictly impossible in production builds and gated by VITE_DEV_BYPASS.
+ */
+const DEV_BYPASS_ALLOWED = import.meta.env.DEV && import.meta.env.VITE_DEV_BYPASS !== 'false'
 
 interface AuthContextValue {
   user: StaffUser | null
@@ -16,6 +26,8 @@ interface AuthContextValue {
   isAuthenticated: boolean
   isDevBypass: boolean
   isLocked: boolean
+  needsRecoveryCheck: boolean
+  dismissRecoveryCheck: () => void
   login: (credentials: LoginRequest) => Promise<void>
   logout: () => void
   lockSession: () => void
@@ -48,31 +60,45 @@ function readInitialDevRole(): StaffRole {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }): React.JSX.Element {
-  const isDevEnv = import.meta.env.DEV
-
-  const [devBypassActive, setDevBypassActive] = useState<boolean>(() => isDevEnv)
+  const [devBypassActive, setDevBypassActive] = useState<boolean>(() => DEV_BYPASS_ALLOWED)
   const [devRole, setDevRole] = useState<StaffRole>(readInitialDevRole)
   const [isLocked, setIsLocked] = useState<boolean>(false)
+  const [needsRecoveryCheck, setNeedsRecoveryCheck] = useState<boolean>(() => wasUncleanShutdown())
 
   const [token, setToken] = useState<string | null>(() => {
     const stored = localStorage.getItem(TOKEN_KEY)
     if (stored) return stored
-    return isDevEnv ? DEV_TOKEN : null
+    return DEV_BYPASS_ALLOWED ? DEV_TOKEN : null
   })
   const [user, setUser] = useState<StaffUser | null>(() => {
     const stored = readStoredUser()
     if (stored) return stored
-    return isDevEnv ? DEV_PERSONAS[readInitialDevRole()] : null
+    return DEV_BYPASS_ALLOWED ? DEV_PERSONAS[readInitialDevRole()] : null
   })
 
-  const activeUser: StaffUser | null = isDevEnv && devBypassActive ? DEV_PERSONAS[devRole] : user
+  const activeUser: StaffUser | null =
+    DEV_BYPASS_ALLOWED && devBypassActive ? DEV_PERSONAS[devRole] : user
+
+  const isAuthenticated = Boolean((DEV_BYPASS_ALLOWED && devBypassActive) || (token && user))
+
+  useEffect(() => {
+    if (!isAuthenticated) return
+    markSessionActiveForCrashDetection()
+    const handleBeforeUnload = (): void => {
+      clearSessionCrashFlag()
+    }
+    window.addEventListener('beforeunload', handleBeforeUnload)
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload)
+    }
+  }, [isAuthenticated])
 
   const persona: DevPersona =
     activeUser && activeUser.role in DEV_PERSONAS
       ? { ...DEV_PERSONAS[activeUser.role], ...activeUser }
       : DEV_PERSONAS.DENTIST
 
-  const login = async (credentials: LoginRequest): Promise<void> => {
+  const login = useCallback(async (credentials: LoginRequest): Promise<void> => {
     const data = await staffLogin(credentials)
     localStorage.setItem(TOKEN_KEY, data.token)
     localStorage.setItem(USER_KEY, JSON.stringify(data.user))
@@ -80,50 +106,60 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
     setIsLocked(false)
     setToken(data.token)
     setUser(data.user)
-  }
+  }, [])
 
-  const logout = (): void => {
+  const logout = useCallback((): void => {
+    clearSessionCrashFlag()
     localStorage.removeItem(TOKEN_KEY)
     localStorage.removeItem(USER_KEY)
     setDevBypassActive(false)
     setIsLocked(false)
     setToken(null)
     setUser(null)
-  }
+  }, [])
 
-  const lockSession = (): void => {
+  const lockSession = useCallback((): void => {
     setIsLocked(true)
-  }
+  }, [])
 
-  const unlockSession = (): void => {
+  const unlockSession = useCallback((): void => {
     setIsLocked(false)
-  }
+  }, [])
 
-  const switchDevRole = (role: StaffRole): void => {
-    if (!isDevEnv) return
+  const dismissRecoveryCheck = useCallback((): void => {
+    clearSessionCrashFlag()
+    setNeedsRecoveryCheck(false)
+  }, [])
+
+  const switchDevRole = useCallback((role: StaffRole): void => {
+    if (!DEV_BYPASS_ALLOWED) return
     localStorage.setItem(DEV_ROLE_KEY, role)
     setDevRole(role)
     setDevBypassActive(true)
     setIsLocked(false)
     setToken(DEV_TOKEN)
     setUser(DEV_PERSONAS[role])
-  }
+  }, [])
 
-  const enterDevBypass = (role?: StaffRole): void => {
-    if (!isDevEnv) return
-    const targetRole = role ?? devRole
-    switchDevRole(targetRole)
-  }
+  const enterDevBypass = useCallback(
+    (role?: StaffRole): void => {
+      if (!DEV_BYPASS_ALLOWED) return
+      switchDevRole(role ?? devRole)
+    },
+    [devRole, switchDevRole]
+  )
 
   return (
     <AuthContext.Provider
       value={{
         user: activeUser,
         persona,
-        token: isDevEnv && devBypassActive ? DEV_TOKEN : token,
-        isAuthenticated: Boolean((isDevEnv && devBypassActive) || (token && user)),
-        isDevBypass: isDevEnv && devBypassActive,
+        token: DEV_BYPASS_ALLOWED && devBypassActive ? DEV_TOKEN : token,
+        isAuthenticated,
+        isDevBypass: DEV_BYPASS_ALLOWED && devBypassActive,
         isLocked,
+        needsRecoveryCheck,
+        dismissRecoveryCheck,
         login,
         logout,
         lockSession,
