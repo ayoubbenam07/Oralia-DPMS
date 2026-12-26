@@ -30,8 +30,11 @@ import {
 import traceToothIcon from '../assets/trace-tooth.svg'
 import { useAuth } from '../hooks/useAuth'
 import { useClinicStore } from '../hooks/useClinicStore'
+import { can, isAssistantReadOnly } from '../lib/permissions'
 import type { StaffRole } from '../types/auth'
 import { AvatarBadge } from './AvatarBadge'
+import { StatusBar, type StatusBarState } from './StatusBar'
+import { Toast } from './Toast'
 
 interface NavItemDef {
   id: string
@@ -39,7 +42,7 @@ interface NavItemDef {
   path: string
   icon: ReactNode
   badgeCount?: number
-  roles: StaffRole[]
+  isVisible: (role: StaffRole) => boolean
 }
 
 interface NavGroupDef {
@@ -47,8 +50,6 @@ interface NavGroupDef {
   title: string
   items: NavItemDef[]
 }
-
-const ALL_ROLES: StaffRole[] = ['DENTIST', 'INFORMATICIENNE', 'RECEPTIONIST', 'ASSISTANT']
 
 function buildNavGroups(role: StaffRole, queueCount: number): NavGroupDef[] {
   const groups: NavGroupDef[] = [
@@ -61,7 +62,7 @@ function buildNavGroups(role: StaffRole, queueCount: number): NavGroupDef[] {
           label: 'Vue d’ensemble',
           path: '/dashboard',
           icon: <LayoutGrid className="size-[18px] shrink-0" />,
-          roles: ALL_ROLES
+          isVisible: (r) => can(r, 'overview')
         },
         {
           id: 'queue',
@@ -69,21 +70,21 @@ function buildNavGroups(role: StaffRole, queueCount: number): NavGroupDef[] {
           path: '/queue',
           icon: <ListOrdered className="size-[18px] shrink-0" />,
           badgeCount: queueCount,
-          roles: ALL_ROLES
+          isVisible: (r) => can(r, 'queue')
         },
         {
           id: 'agenda',
           label: 'Agenda & RDV',
           path: '/agenda',
           icon: <Calendar className="size-[18px] shrink-0" />,
-          roles: ALL_ROLES
+          isVisible: (r) => can(r, 'agenda')
         },
         {
           id: 'patients',
           label: 'Patients',
           path: '/patients',
           icon: <Users className="size-[18px] shrink-0" />,
-          roles: ALL_ROLES
+          isVisible: (r) => can(r, 'patients_identity')
         },
         {
           id: 'followups',
@@ -91,7 +92,7 @@ function buildNavGroups(role: StaffRole, queueCount: number): NavGroupDef[] {
           path: '/followups',
           icon: <Phone className="size-[18px] shrink-0" />,
           badgeCount: 2,
-          roles: ['DENTIST', 'INFORMATICIENNE', 'RECEPTIONIST']
+          isVisible: (r) => can(r, 'relances')
         }
       ]
     },
@@ -104,35 +105,36 @@ function buildNavGroups(role: StaffRole, queueCount: number): NavGroupDef[] {
           label: 'Plans & devis',
           path: '/plans',
           icon: <FileText className="size-[18px] shrink-0" />,
-          roles: ['DENTIST', 'INFORMATICIENNE']
+          isVisible: (r) => can(r, 'plans_prices')
         },
         {
           id: 'imaging',
           label: 'Imagerie',
           path: '/imaging',
           icon: <Eye className="size-[18px] shrink-0" />,
-          roles: ['DENTIST', 'INFORMATICIENNE', 'ASSISTANT']
+          isVisible: (r) => can(r, 'patients_clinical')
         },
         {
           id: 'prescriptions',
           label: 'Ordonnances',
           path: '/prescriptions',
           icon: <Pill className="size-[18px] shrink-0" />,
-          roles: ['DENTIST', 'INFORMATICIENNE']
+          isVisible: (r) =>
+            can(r, 'patients_clinical') && !(r === 'ASSISTANT' && isAssistantReadOnly())
         },
         {
           id: 'lab',
           label: 'Laboratoire',
           path: '/lab',
           icon: <FlaskConical className="size-[18px] shrink-0" />,
-          roles: ['DENTIST', 'INFORMATICIENNE']
+          isVisible: (r) => can(r, 'lab')
         },
         {
           id: 'sterilization',
           label: 'Stérilisation',
           path: '/sterilization',
           icon: <ShieldCheck className="size-[18px] shrink-0" />,
-          roles: ['DENTIST', 'INFORMATICIENNE', 'ASSISTANT']
+          isVisible: (r) => can(r, 'sterilisation')
         }
       ]
     },
@@ -145,21 +147,21 @@ function buildNavGroups(role: StaffRole, queueCount: number): NavGroupDef[] {
           label: 'Stock & fournisseurs',
           path: '/stock',
           icon: <Box className="size-[18px] shrink-0" />,
-          roles: ALL_ROLES
+          isVisible: (r) => can(r, 'stock')
         },
         {
           id: 'tasks',
           label: 'Tâches & équipe',
           path: '/tasks',
           icon: <CheckSquare className="size-[18px] shrink-0" />,
-          roles: ALL_ROLES
+          isVisible: (r) => can(r, 'overview')
         },
         {
           id: 'announcements',
           label: 'Annonces & congés',
           path: '/announcements',
           icon: <Bell className="size-[18px] shrink-0" />,
-          roles: ['DENTIST', 'INFORMATICIENNE', 'RECEPTIONIST']
+          isVisible: (r) => can(r, 'announcements_read') || can(r, 'announcements_publish')
         }
       ]
     },
@@ -172,21 +174,21 @@ function buildNavGroups(role: StaffRole, queueCount: number): NavGroupDef[] {
           label: 'Paiements',
           path: '/payments',
           icon: <Wallet className="size-[18px] shrink-0" />,
-          roles: ['DENTIST', 'RECEPTIONIST']
+          isVisible: (r) => can(r, 'payments_one') || can(r, 'payments_totals')
         },
         {
           id: 'cashflow',
           label: 'Caisse & dépenses',
           path: '/cashflow',
           icon: <Wallet className="size-[18px] shrink-0" />,
-          roles: ['DENTIST']
+          isVisible: (r) => can(r, 'payments_totals')
         },
         {
           id: 'reports',
           label: 'Rapports & analyses',
           path: '/reports',
           icon: <BarChart3 className="size-[18px] shrink-0" />,
-          roles: ['DENTIST']
+          isVisible: (r) => can(r, 'reports')
         }
       ]
     },
@@ -199,21 +201,21 @@ function buildNavGroups(role: StaffRole, queueCount: number): NavGroupDef[] {
           label: 'Sauvegarde & système',
           path: '/system',
           icon: <Settings className="size-[18px] shrink-0" />,
-          roles: ['DENTIST']
+          isVisible: (r) => can(r, 'backup')
         },
         {
           id: 'activity',
           label: 'Journal d’activité',
           path: '/activity',
           icon: <ScrollText className="size-[18px] shrink-0" />,
-          roles: ['DENTIST']
+          isVisible: (r) => can(r, 'journal')
         },
         {
           id: 'settings',
           label: 'Paramètres',
           path: '/settings',
           icon: <Settings className="size-[18px] shrink-0" />,
-          roles: ['DENTIST']
+          isVisible: (r) => can(r, 'settings')
         }
       ]
     }
@@ -222,7 +224,7 @@ function buildNavGroups(role: StaffRole, queueCount: number): NavGroupDef[] {
   return groups
     .map((group) => ({
       ...group,
-      items: group.items.filter((item) => item.roles.includes(role))
+      items: group.items.filter((item) => item.isVisible(role))
     }))
     .filter((group) => group.items.length > 0)
 }
@@ -259,11 +261,13 @@ export function AppShell({ children }: { children: ReactNode }): React.JSX.Eleme
   const {
     queue,
     isOffline,
+    statusBarIssue,
     openSearch,
     openDrawer,
-    toastMessage,
+    toastPayload,
     clearToast,
     setOffline,
+    setStatusBarIssue,
     showToast
   } = useClinicStore()
   const location = useLocation()
@@ -285,10 +289,18 @@ export function AppShell({ children }: { children: ReactNode }): React.JSX.Eleme
   }, [openSearch])
 
   useEffect(() => {
-    if (!toastMessage) return
-    const timer = window.setTimeout(() => clearToast(), 4000)
+    if (!toastPayload) return
+    const timer = window.setTimeout(() => clearToast(), 5000)
     return () => window.clearTimeout(timer)
-  }, [toastMessage, clearToast])
+  }, [toastPayload, clearToast])
+
+  const statusBarState: StatusBarState = isOffline
+    ? 'offline'
+    : statusBarIssue === 'save-error'
+      ? 'save-error'
+      : statusBarIssue === 'backup-late'
+        ? 'backup-late'
+        : 'normal'
 
   const navGroups = buildNavGroups(persona.role, queue.length)
   const canCreateNew = persona.role !== 'ASSISTANT'
@@ -532,49 +544,38 @@ export function AppShell({ children }: { children: ReactNode }): React.JSX.Eleme
       </div>
 
       {/* Status Bar · Barre d'état */}
-      <footer className="flex h-[32px] shrink-0 items-center gap-3.5 border-t border-border bg-card px-6 text-[13px] leading-[18px] text-muted">
-        <button
-          type="button"
-          onClick={() => setOffline(!isOffline)}
-          title="Basculer l'état de connexion Oralia"
-          className="inline-flex cursor-pointer items-center gap-2 font-medium hover:text-ink"
-        >
-          <span
-            className={['size-[7px] rounded-full', isOffline ? 'bg-warning' : 'bg-teal'].join(' ')}
-          />
-          <span>
-            {isOffline ? 'Mode hors ligne local' : `Synchronisé avec ${persona.syncPeer}`}
-          </span>
-        </button>
-        <span aria-hidden="true">·</span>
-        <span className="font-medium">Enregistré 10:42</span>
-        <span aria-hidden="true">·</span>
-        <span className="hidden font-medium sm:inline">Sauvegarde aujourd’hui 07:00</span>
-        <span className="hidden sm:inline" aria-hidden="true">
-          ·
-        </span>
-        <span className="font-medium">
-          {isOffline ? 'Lien Oralia : hors ligne' : 'Lien Oralia : actif'}
-        </span>
-        <span className="ml-auto font-semibold">Oralia 1.4.0</span>
-      </footer>
+      <StatusBar
+        state={statusBarState}
+        syncPeer={persona.syncPeer}
+        onToggleOffline={() => setOffline(!isOffline)}
+        onRetrySave={() => {
+          setStatusBarIssue('none')
+          showToast({ title: 'Enregistrement synchronisé', variant: 'success' })
+        }}
+        onVerifyBackup={() => {
+          if (can(persona.role, 'backup')) {
+            navigate('/system')
+          } else {
+            showToast({
+              title: 'Sauvegarde en retard',
+              detail: 'Informez le Dentiste pour lancer la vérification.',
+              variant: 'info'
+            })
+          }
+        }}
+      />
 
       {/* Floating Notification Toast */}
-      {toastMessage && (
-        <div
-          role="status"
-          className="fixed right-6 bottom-12 z-50 flex items-center gap-3 rounded-[14px] border border-border bg-card px-4 py-3 text-[13px] font-semibold text-ink shadow-card"
-        >
-          <span className="size-2 rounded-full bg-teal" />
-          <span>{toastMessage}</span>
-          <button
-            type="button"
-            onClick={clearToast}
-            className="ml-2 cursor-pointer text-xs font-bold text-deep hover:underline"
-          >
-            OK
-          </button>
-        </div>
+      {toastPayload && (
+        <Toast
+          floating
+          title={toastPayload.title}
+          detail={toastPayload.detail}
+          variant={toastPayload.variant}
+          actionLabel={toastPayload.actionLabel}
+          onAction={toastPayload.onAction}
+          onClose={clearToast}
+        />
       )}
     </div>
   )

@@ -25,6 +25,7 @@ import { WaitingDisplayPage } from './features/queue/WaitingDisplayPage'
 import { AuthProvider } from './hooks/useAuth'
 import { ClinicStoreProvider } from './hooks/useClinicStore'
 import { DashboardPage } from './pages/DashboardPage'
+import { DevUiShowcasePage } from './pages/DevUiShowcasePage'
 import { LoginPage } from './pages/LoginPage'
 
 const queryClient = new QueryClient({
@@ -255,6 +256,7 @@ function App(): React.JSX.Element {
                       />
                     }
                   />
+                  {import.meta.env.DEV && <Route path="/dev/ui" element={<DevUiShowcasePage />} />}
                 </Route>
               </Route>
 
