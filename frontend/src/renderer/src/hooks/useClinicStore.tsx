@@ -29,11 +29,22 @@ export interface FastVisitRecord {
   savedAt: string
 }
 
+export interface ToastPayload {
+  title: string
+  detail?: string
+  variant?: 'success' | 'error' | 'info'
+  actionLabel?: string
+  onAction?: () => void
+}
+
+export type StatusBarIssue = 'none' | 'save-error' | 'backup-late'
+
 interface ClinicStoreContextValue {
   queue: QueuePatient[]
   chairsideSession: ChairsideSession | null
   lastCompletedPatientName: string | null
   isOffline: boolean
+  statusBarIssue: StatusBarIssue
   isSearchOpen: boolean
   activeDrawer: ActiveDrawer
   activeModal: ActiveModal
@@ -42,14 +53,16 @@ interface ClinicStoreContextValue {
   emergencyConfirm: EmergencyConfirmState | null
   lastFastVisit: FastVisitRecord | null
   toastMessage: string | null
+  toastPayload: ToastPayload | null
   setOffline: (offline: boolean) => void
+  setStatusBarIssue: (issue: StatusBarIssue) => void
   openSearch: () => void
   closeSearch: () => void
   openDrawer: (drawer: ActiveDrawer, targetId?: string) => void
   closeDrawer: () => void
   openModal: (modal: ActiveModal) => void
   closeModal: () => void
-  showToast: (message: string) => void
+  showToast: (message: string | ToastPayload) => void
   clearToast: () => void
   confirmArrival: (payload: {
     patientName: string
@@ -80,6 +93,7 @@ export function ClinicStoreProvider({ children }: { children: ReactNode }): Reac
   )
   const [lastCompletedPatientName, setLastCompletedPatientName] = useState<string | null>(null)
   const [isOffline, setIsOffline] = useState(false)
+  const [statusBarIssue, setStatusBarIssue] = useState<StatusBarIssue>('none')
   const [isSearchOpen, setIsSearchOpen] = useState(false)
   const [activeDrawer, setActiveDrawer] = useState<ActiveDrawer>(null)
   const [activeModal, setActiveModal] = useState<ActiveModal>(null)
@@ -96,14 +110,14 @@ export function ClinicStoreProvider({ children }: { children: ReactNode }): Reac
   const [lastFastVisit, setLastFastVisit] = useState<FastVisitRecord | null>(null)
   const [previousChairsideSnapshot, setPreviousChairsideSnapshot] =
     useState<ChairsideSession | null>(null)
-  const [toastMessage, setToastMessage] = useState<string | null>(null)
+  const [toastPayload, setToastPayload] = useState<ToastPayload | null>(null)
 
-  const showToast = useCallback((message: string) => {
-    setToastMessage(message)
+  const showToast = useCallback((message: string | ToastPayload) => {
+    setToastPayload(typeof message === 'string' ? { title: message, variant: 'success' } : message)
   }, [])
 
   const clearToast = useCallback(() => {
-    setToastMessage(null)
+    setToastPayload(null)
   }, [])
 
   const openSearch = useCallback(() => setIsSearchOpen(true), [])
@@ -388,6 +402,7 @@ export function ClinicStoreProvider({ children }: { children: ReactNode }): Reac
         chairsideSession,
         lastCompletedPatientName,
         isOffline,
+        statusBarIssue,
         isSearchOpen,
         activeDrawer,
         activeModal,
@@ -395,8 +410,10 @@ export function ClinicStoreProvider({ children }: { children: ReactNode }): Reac
         tomorrowReminders,
         emergencyConfirm,
         lastFastVisit,
-        toastMessage,
+        toastMessage: toastPayload?.title ?? null,
+        toastPayload,
         setOffline: setIsOffline,
+        setStatusBarIssue,
         openSearch,
         closeSearch,
         openDrawer,
