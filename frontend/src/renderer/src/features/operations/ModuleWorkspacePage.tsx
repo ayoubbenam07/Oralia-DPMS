@@ -1,43 +1,36 @@
 import { useNavigate } from 'react-router-dom'
-import { ArrowLeft, ShieldAlert } from 'lucide-react'
+import { ArrowLeft } from 'lucide-react'
 import { Button } from '../../components/Button'
+import { NoPermission } from '../../components/ContentStates'
+import { EmptyState } from '../../components/EmptyState'
 import { useAuth } from '../../hooks/useAuth'
+import { can, type PermissionZone } from '../../lib/permissions'
 import type { StaffRole } from '../../types/auth'
 
 interface ModuleWorkspacePageProps {
   title: string
   subtitle: string
   allowedRoles?: StaffRole[]
+  requiredZone?: PermissionZone
 }
 
 export function ModuleWorkspacePage({
   title,
   subtitle,
-  allowedRoles
+  allowedRoles,
+  requiredZone
 }: ModuleWorkspacePageProps): React.JSX.Element {
   const { persona } = useAuth()
   const navigate = useNavigate()
 
-  const isRestricted = allowedRoles && !allowedRoles.includes(persona.role)
+  const roleRestricted = Boolean(allowedRoles && !allowedRoles.includes(persona.role))
+  const zoneRestricted = Boolean(requiredZone && !can(persona.role, requiredZone))
 
-  if (isRestricted) {
+  if (roleRestricted || zoneRestricted) {
     return (
-      <div className="mx-auto flex max-w-[780px] flex-col gap-6 pt-6">
-        <section className="flex flex-col items-start gap-4 rounded-[24px] bg-card p-8 shadow-soft">
-          <div className="flex size-12 items-center justify-center rounded-[14px] bg-amber text-amber-text">
-            <ShieldAlert className="size-6" />
-          </div>
-          <h1 className="text-[28px] font-bold leading-[36px] text-ink">Accès réservé</h1>
-          <p className="text-[15px] leading-[22px] text-muted">
-            Le module <strong className="text-ink">{title}</strong> est réservé au Dentiste selon
-            les règles de confidentialité du cabinet (R2).
-          </p>
-          <Button type="button" onClick={() => navigate('/dashboard')}>
-            <ArrowLeft className="size-4" />
-            Retour à la vue d’ensemble
-          </Button>
-        </section>
-      </div>
+      <NoPermission
+        description={`Le module ${title} est réservé selon les autorisations du cabinet. Revenez à l’accueil ou demandez au Dentiste de vérifier vos accès.`}
+      />
     )
   }
 
@@ -57,13 +50,11 @@ export function ModuleWorkspacePage({
         </Button>
       </div>
 
-      <section className="rounded-[24px] bg-card p-8 shadow-soft">
-        <p className="text-[15px] leading-[22px] text-muted">
-          Module prêt pour les travaux de la section correspondante. La navigation de rôle ({' '}
-          <strong className="text-ink">{persona.roleLabel}</strong> ) et le contexte cabinet sont
-          actifs.
-        </p>
-      </section>
+      <EmptyState
+        variant="empty"
+        title="Module prêt"
+        description={`Espace configuré pour le rôle ${persona.roleLabel}. Les écrans correspondants s’afficheront ici dès leur intégration.`}
+      />
     </div>
   )
 }
