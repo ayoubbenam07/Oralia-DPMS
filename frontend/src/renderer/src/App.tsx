@@ -5,6 +5,12 @@ import { DevRoleRouteToolbar } from './components/DevRoleRouteToolbar'
 import { ProtectedRoute } from './components/ProtectedRoute'
 import { ChairsidePage } from './features/chairside/ChairsidePage'
 import { FastVisitPage } from './features/chairside/FastVisitPage'
+import { FirstLoginPasswordPage } from './features/access/FirstLoginPasswordPage'
+import { ForgotPasswordPage } from './features/access/ForgotPasswordPage'
+import { MaintenanceUpdatePage } from './features/access/MaintenanceUpdatePage'
+import { RecoveryPage } from './features/access/RecoveryPage'
+import { SessionExpiredPage } from './features/access/SessionExpiredPage'
+import { WelcomeTourPage } from './features/access/WelcomeTourPage'
 import { AppointmentDrawer } from './features/operations/AppointmentDrawer'
 import { GlobalSearchModal } from './features/operations/GlobalSearchModal'
 import { LockScreenPage } from './features/operations/LockScreenPage'
@@ -60,9 +66,15 @@ function App(): React.JSX.Element {
           <HashRouter>
             <Routes>
               <Route path="/login" element={<LoginPage />} />
+              <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+              <Route path="/first-login" element={<FirstLoginPasswordPage />} />
+              <Route path="/session-expired" element={<SessionExpiredPage />} />
               <Route path="/lock" element={<LockScreenPage />} />
 
               <Route element={<ProtectedRoute />}>
+                <Route path="/recovery" element={<RecoveryPage />} />
+                <Route path="/welcome" element={<WelcomeTourPage />} />
+                <Route path="/maintenance" element={<MaintenanceUpdatePage />} />
                 <Route element={<AuthenticatedLayout />}>
                   {/* B1-B4 Overview Routes */}
                   <Route path="/dashboard" element={<DashboardPage />} />
