@@ -1,9 +1,15 @@
+import { useEffect } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { HashRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom'
 import { AppShell } from './components/AppShell'
 import { NotFound } from './components/ContentStates'
 import { DevRoleRouteToolbar } from './components/DevRoleRouteToolbar'
 import { ProtectedRoute } from './components/ProtectedRoute'
+import { AppearanceAdminPage } from './features/admin/AppearanceAdminPage'
+import { HelpCenterPage } from './features/admin/HelpCenterPage'
+import { PermissionsAdminPage } from './features/admin/PermissionsAdminPage'
+import { SecurityAdminPage } from './features/admin/SecurityAdminPage'
+import { UsersAdminPage } from './features/admin/UsersAdminPage'
 import { ChairsidePage } from './features/chairside/ChairsidePage'
 import { FastVisitPage } from './features/chairside/FastVisitPage'
 import { FirstLoginPasswordPage } from './features/access/FirstLoginPasswordPage'
@@ -34,6 +40,7 @@ import { SuspendedModal } from './features/queue/SuspendedModal'
 import { WaitingDisplayPage } from './features/queue/WaitingDisplayPage'
 import { AuthProvider } from './hooks/useAuth'
 import { ClinicStoreProvider, useClinicStore } from './hooks/useClinicStore'
+import { applyAppearancePreferences, getAppearancePreferences } from './lib/appearanceSettings'
 import { DashboardPage } from './pages/DashboardPage'
 import { DevUiShowcasePage } from './pages/DevUiShowcasePage'
 import { LoginPage } from './pages/LoginPage'
@@ -75,6 +82,10 @@ function AuthenticatedLayout(): React.JSX.Element {
 }
 
 function App(): React.JSX.Element {
+  useEffect(() => {
+    applyAppearancePreferences(getAppearancePreferences())
+  }, [])
+
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
@@ -274,16 +285,21 @@ function App(): React.JSX.Element {
                       />
                     }
                   />
+                  <Route path="/help" element={<HelpCenterPage />} />
                   <Route
-                    path="/settings"
                     element={
-                      <ModuleWorkspacePage
-                        title="Paramètres"
-                        subtitle="Droits, permissions et préférences du cabinet."
-                        allowedRoles={['DENTIST']}
+                      <ProtectedRoute
+                        requiredZone="settings"
+                        deniedTitle="Administration réservée au Dentiste"
                       />
                     }
-                  />
+                  >
+                    <Route path="/settings" element={<Navigate to="/settings/users" replace />} />
+                    <Route path="/settings/users" element={<UsersAdminPage />} />
+                    <Route path="/settings/permissions" element={<PermissionsAdminPage />} />
+                    <Route path="/settings/appearance" element={<AppearanceAdminPage />} />
+                    <Route path="/settings/security" element={<SecurityAdminPage />} />
+                  </Route>
                   {import.meta.env.DEV && <Route path="/dev/ui" element={<DevUiShowcasePage />} />}
                   <Route path="*" element={<NotFound />} />
                 </Route>

@@ -2,6 +2,7 @@ import { useState, type FormEvent, type KeyboardEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AxiosError } from 'axios'
 import { Lock } from 'lucide-react'
+import { getSecurityPolicy } from '../api/admin.api'
 import { Banner } from '../components/Banner'
 import { Button } from '../components/Button'
 import { Input } from '../components/Input'
@@ -16,7 +17,6 @@ import {
 
 type LoginFailureMode = 'none' | 'invalid' | 'locked' | 'disabled'
 
-const MAX_ATTEMPTS = 5
 const ATTEMPTS_PREFIX = 'oralia_login_attempts_'
 
 function getStoredAttempts(username: string): number {
@@ -50,11 +50,12 @@ export function LoginPage(): React.JSX.Element {
   const { login } = useAuth()
   const navigate = useNavigate()
 
+  const maxAttempts = getSecurityPolicy().maxFailedAttempts
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [capsLockOn, setCapsLockOn] = useState(false)
   const [failureMode, setFailureMode] = useState<LoginFailureMode>('none')
-  const [remainingAttempts, setRemainingAttempts] = useState(MAX_ATTEMPTS)
+  const [remainingAttempts, setRemainingAttempts] = useState(maxAttempts)
   const [errorDetail, setErrorDetail] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
@@ -71,7 +72,7 @@ export function LoginPage(): React.JSX.Element {
     setErrorDetail(null)
 
     const priorAttempts = getStoredAttempts(cleanUsername)
-    if (priorAttempts >= MAX_ATTEMPTS) {
+    if (priorAttempts >= maxAttempts) {
       setFailureMode('locked')
       return
     }
@@ -111,17 +112,17 @@ export function LoginPage(): React.JSX.Element {
       }
 
       if (status === 423 || normalized.includes('verrouillé') || normalized.includes('locked')) {
-        setStoredAttempts(cleanUsername, MAX_ATTEMPTS)
+        setStoredAttempts(cleanUsername, maxAttempts)
         setFailureMode('locked')
         return
       }
 
       const nextAttempts = priorAttempts + 1
       setStoredAttempts(cleanUsername, nextAttempts)
-      if (nextAttempts >= MAX_ATTEMPTS) {
+      if (nextAttempts >= maxAttempts) {
         setFailureMode('locked')
       } else {
-        setRemainingAttempts(MAX_ATTEMPTS - nextAttempts)
+        setRemainingAttempts(maxAttempts - nextAttempts)
         setErrorDetail(message || null)
         setFailureMode('invalid')
       }

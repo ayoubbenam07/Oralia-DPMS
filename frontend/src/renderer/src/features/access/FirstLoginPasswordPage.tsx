@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Lock } from 'lucide-react'
+import { getSecurityPolicy } from '../../api/admin.api'
 import { changeInitialPassword } from '../../api/auth.api'
 import { Banner } from '../../components/Banner'
 import { Button } from '../../components/Button'
@@ -25,7 +26,8 @@ export function FirstLoginPasswordPage(): React.JSX.Element {
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
-  const hasMinLength = password.length >= 12
+  const minLength = getSecurityPolicy().minPasswordLength
+  const hasMinLength = password.length >= minLength
   const hasLetter = /[a-zA-Z]/.test(password)
   const hasDigit = /\d/.test(password)
   const isStrong = hasMinLength && hasLetter && hasDigit
@@ -35,7 +37,9 @@ export function FirstLoginPasswordPage(): React.JSX.Element {
     e.preventDefault()
     setError(null)
     if (!isStrong) {
-      setError('Le mot de passe doit contenir au moins 12 caractères, une lettre et un chiffre.')
+      setError(
+        `Le mot de passe doit contenir au moins ${minLength} caractères, une lettre et un chiffre.`
+      )
       return
     }
     if (!passwordsMatch) {
@@ -98,7 +102,7 @@ export function FirstLoginPasswordPage(): React.JSX.Element {
         <Banner
           variant={isStrong ? 'info' : 'warning'}
           title={isStrong ? 'Résistance conforme ✓' : 'Résistance à vérifier'}
-          detail="Au moins 12 caractères · une lettre et un chiffre."
+          detail={`Au moins ${minLength} caractères · une lettre et un chiffre.`}
         />
 
         {error && <Banner variant="medical" title="Vérification requise" detail={error} />}

@@ -297,6 +297,51 @@ function DevRoleRouteToolbarInner(): React.JSX.Element {
       }
     },
     {
+      code: 'M4',
+      label: 'Utilisat.',
+      active: location.pathname === '/settings/users',
+      action: () => {
+        enterDevBypass('DENTIST')
+        navigate('/settings/users')
+      }
+    },
+    {
+      code: 'M5',
+      label: 'Droits',
+      active: location.pathname === '/settings/permissions',
+      action: () => {
+        enterDevBypass('DENTIST')
+        navigate('/settings/permissions')
+      }
+    },
+    {
+      code: 'M11',
+      label: 'Apparence',
+      active: location.pathname === '/settings/appearance',
+      action: () => {
+        enterDevBypass('DENTIST')
+        navigate('/settings/appearance')
+      }
+    },
+    {
+      code: 'M12',
+      label: 'Sécurité',
+      active: location.pathname === '/settings/security',
+      action: () => {
+        enterDevBypass('DENTIST')
+        navigate('/settings/security')
+      }
+    },
+    {
+      code: 'M13',
+      label: 'Aide',
+      active: location.pathname === '/help',
+      action: () => {
+        enterDevBypass()
+        navigate('/help')
+      }
+    },
+    {
       code: 'A4',
       label: 'Verrou',
       active: location.pathname === '/lock',
