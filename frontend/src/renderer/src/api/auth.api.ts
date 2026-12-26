@@ -1,11 +1,30 @@
 import { apiClient } from './client'
-import type { LoginRequest, LoginResponse } from '../types/auth'
+import type { LoginRequest, LoginResponse, StaffUser } from '../types/auth'
 
 const USE_MOCK_ACCESS_ADAPTER = import.meta.env.VITE_USE_MOCK_ACCESS !== 'false'
 
+interface RawStaffLoginResponse {
+  token: string
+  user?: StaffUser
+  staff?: Omit<StaffUser, 'username'> & { username?: string }
+}
+
 export async function staffLogin(credentials: LoginRequest): Promise<LoginResponse> {
-  const { data } = await apiClient.post<LoginResponse>('/auth/staff/login', credentials)
-  return data
+  const { data } = await apiClient.post<RawStaffLoginResponse>('/auth/staff/login', credentials)
+  const rawUser = data.user ?? data.staff
+  if (!rawUser) {
+    throw new Error('Réponse de connexion invalide')
+  }
+  return {
+    token: data.token,
+    user: {
+      id: rawUser.id,
+      fullName: rawUser.fullName,
+      username: rawUser.username ?? credentials.username,
+      role: rawUser.role,
+      pcStation: rawUser.pcStation
+    }
+  }
 }
 
 export interface PasswordChangePayload {

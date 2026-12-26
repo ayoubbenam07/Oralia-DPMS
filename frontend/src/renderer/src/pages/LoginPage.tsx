@@ -96,10 +96,14 @@ export function LoginPage(): React.JSX.Element {
       }
       navigate('/dashboard', { replace: true })
     } catch (err) {
-      const axiosErr = err as AxiosError<{ message?: string; code?: string }>
+      const axiosErr = err as AxiosError<{ message?: string; error?: string; code?: string }>
       const status = axiosErr.response?.status
-      const message = axiosErr.response?.data?.message || ''
-      const normalized = message.toLowerCase()
+      const rawMessage = axiosErr.response?.data?.message || axiosErr.response?.data?.error || ''
+      const normalized = rawMessage.toLowerCase()
+      const message =
+        normalized === 'invalid username or password'
+          ? 'Identifiant ou mot de passe incorrect'
+          : rawMessage
 
       if (
         status === 403 &&
