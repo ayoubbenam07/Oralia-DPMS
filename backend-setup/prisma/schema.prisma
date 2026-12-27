@@ -80,6 +80,14 @@ model StaffUser {
   recordedSessions ClinicalSession[]
   recordedPayments Payment[]
   recordedAlerts   MedicalAlert[]
+  cancellationRequestsMade PaymentCancellationRequest[] @relation("CancellationRequester")
+  cancellationRequestsReviewed PaymentCancellationRequest[] @relation("CancellationReviewer")
+  cashCountsDeclared CashSession[] @relation("CashCountDeclarer")
+  cashSessionsClosed CashSession[] @relation("CashCloser")
+  expensesRecorded Expense[] @relation("ExpenseRecorder")
+  expensesVoided Expense[] @relation("ExpenseVoider")
+  estimatesCreated TreatmentEstimate[] @relation("EstimateAuthor")
+  careSheetsPrepared CareSheet[]
 }
 
 // ==========================================
@@ -110,6 +118,8 @@ model Patient {
   clinicalSessions    ClinicalSession[]
   payments            Payment[]
   prescriptions       Prescription[]
+  estimates           TreatmentEstimate[]
+  careSheets          CareSheet[]
 
   @@index([telephone])
   @@index([surname, firstName])
@@ -280,8 +290,173 @@ model Payment {
   recordedById        String
   recordedBy          StaffUser        @relation(fields: [recordedById], references: [id])
 
+  idempotencyKey      String?          @unique
+  receipt             Receipt?
+  cancellationRequests PaymentCancellationRequest[]
+  reversalOfId        String?          @unique
+  reversalOf          Payment?         @relation("PaymentReversal", fields: [reversalOfId], references: [id])
+  reversal             Payment?         @relation("PaymentReversal")
+  cancellationReversalFor PaymentCancellationRequest? @relation("CancellationReversal")
+
   @@index([paymentDate])
   @@index([patientId, treatmentPlanId])
+}
+
+model Receipt {
+  id          String   @id @default(uuid())
+  number      String   @unique
+  paymentId   String   @unique
+  payment     Payment  @relation(fields: [paymentId], references: [id])
+  snapshot    Json
+  issuedAt    DateTime @default(now())
+}
+
+enum CancellationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model PaymentCancellationRequest {
+  id            String             @id @default(uuid())
+  paymentId     String
+  payment       Payment            @relation(fields: [paymentId], references: [id])
+  requestedById String
+  requestedBy   StaffUser          @relation("CancellationRequester", fields: [requestedById], references: [id])
+  reason        String
+  status        CancellationStatus @default(PENDING)
+  reviewedById  String?
+  reviewedBy    StaffUser?         @relation("CancellationReviewer", fields: [reviewedById], references: [id])
+  reviewReason  String?
+  reversalId    String?            @unique
+  reversal      Payment?           @relation("CancellationReversal", fields: [reversalId], references: [id])
+  createdAt     DateTime           @default(now())
+  reviewedAt    DateTime?
+
+  @@index([status, createdAt])
+}
+
+enum CashSessionStatus {
+  OPEN
+  CLOSED
+}
+
+enum ExpenseCategory {
+  LABORATOIRE
+  SALAIRES
+  FOURNITURES
+  AUTRES_POSTES
+}
+
+model CashSession {
+  id                 String            @id @default(uuid())
+  sessionDate        DateTime          @unique @db.Date
+  openingFloatDA     Int               @default(0)
+  countedAmountDA    Int?
+  expectedAmountDA   Int?
+  varianceDA         Int?
+  status             CashSessionStatus @default(OPEN)
+  declaredById       String?
+  declaredBy         StaffUser?        @relation("CashCountDeclarer", fields: [declaredById], references: [id])
+  declaredAt         DateTime?
+  closedById         String?
+  closedBy           StaffUser?        @relation("CashCloser", fields: [closedById], references: [id])
+  closedAt           DateTime?
+  expenses           Expense[]
+}
+
+model Expense {
+  id                String          @id @default(uuid())
+  amountDA          Int
+  category          ExpenseCategory
+  description       String
+  occurrenceDate    DateTime        @db.Date
+  payee             String?
+  cashSessionId     String?
+  cashSession       CashSession?    @relation(fields: [cashSessionId], references: [id])
+  recordedById      String
+  recordedBy        StaffUser       @relation("ExpenseRecorder", fields: [recordedById], references: [id])
+  isVoided          Boolean         @default(false)
+  voidedAt          DateTime?
+  voidedById        String?
+  voidedBy          StaffUser?      @relation("ExpenseVoider", fields: [voidedById], references: [id])
+  replacesExpenseId String?         @unique
+  replacesExpense   Expense?        @relation("ExpenseCorrection", fields: [replacesExpenseId], references: [id])
+  replacement       Expense?        @relation("ExpenseCorrection")
+  createdAt         DateTime        @default(now())
+
+  @@index([occurrenceDate, category])
+}
+
+model ClinicAct {
+  id             String      @id @default(uuid())
+  name           String
+  category       String
+  tariffDA       Int
+  durationMins   Int
+  sessionCount   Int
+  effectiveFrom  DateTime    @default(now()) @db.Date
+  effectiveUntil DateTime?   @db.Date
+  createdAt      DateTime    @default(now())
+
+  @@index([name, effectiveFrom])
+}
+
+enum EstimateStatus {
+  DRAFT
+  PRESENTED
+  ACCEPTED
+  REJECTED
+  WITHDRAWN
+  EXPIRED
+}
+
+model TreatmentEstimate {
+  id           String          @id @default(uuid())
+  patientId    String
+  patient      Patient         @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  status       EstimateStatus  @default(DRAFT)
+  createdById  String
+  createdBy    StaffUser       @relation("EstimateAuthor", fields: [createdById], references: [id])
+  presentedAt  DateTime?
+  acceptedAt   DateTime?
+  startedAt    DateTime?
+  completedAt  DateTime?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  versions     TreatmentEstimateVersion[]
+
+  @@index([status, presentedAt])
+}
+
+model TreatmentEstimateVersion {
+  id             String           @id @default(uuid())
+  estimateId     String
+  estimate       TreatmentEstimate @relation(fields: [estimateId], references: [id], onDelete: Cascade)
+  version        Int
+  workCategory   WorkCategory
+  description    String
+  totalPriceDA   Int
+  presentedAt    DateTime?
+  createdAt      DateTime         @default(now())
+
+  @@unique([estimateId, version])
+}
+
+model CareSheet {
+  id             String    @id @default(uuid())
+  patientId      String
+  patient        Patient   @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  actName        String
+  actCategory    String
+  sessionDate    DateTime  @db.Date
+  organism       String
+  preparedById   String
+  preparedBy     StaffUser @relation(fields: [preparedById], references: [id])
+  snapshot       Json
+  createdAt      DateTime  @default(now())
+
+  @@index([patientId, createdAt])
 }
 
 // ==========================================

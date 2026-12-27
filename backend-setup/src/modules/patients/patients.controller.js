@@ -31,7 +31,7 @@ export async function createPatient(req, res) {
  */
 export async function getPatientById(req, res) {
   try {
-    const patient = await patientsService.getPatientById(req.params.id);
+    const patient = await patientsService.getPatientById(req.params.id, req.user);
     res.status(200).json(patient);
   } catch (err) {
     console.error('Error fetching patient:', err.message);

@@ -10,6 +10,15 @@ import { HelpCenterPage } from './features/admin/HelpCenterPage'
 import { PermissionsAdminPage } from './features/admin/PermissionsAdminPage'
 import { SecurityAdminPage } from './features/admin/SecurityAdminPage'
 import { UsersAdminPage } from './features/admin/UsersAdminPage'
+import { AgendaDayPage } from './features/appointments/AgendaDayPage'
+import { AgendaMonthPage } from './features/appointments/AgendaMonthPage'
+import { AgendaWeekPage } from './features/appointments/AgendaWeekPage'
+import { AppointmentCancelPage } from './features/appointments/AppointmentCancelPage'
+import { AppointmentClosuresPage } from './features/appointments/AppointmentClosuresPage'
+import { AppointmentConflictPage } from './features/appointments/AppointmentConflictPage'
+import { AppointmentDetailPage } from './features/appointments/AppointmentDetailPage'
+import { AppointmentPlansPage } from './features/appointments/AppointmentPlansPage'
+import { AppointmentWaitlistPage } from './features/appointments/AppointmentWaitlistPage'
 import { ChairsidePage } from './features/chairside/ChairsidePage'
 import { FastVisitPage } from './features/chairside/FastVisitPage'
 import { FirstLoginPasswordPage } from './features/access/FirstLoginPasswordPage'
@@ -18,6 +27,10 @@ import { MaintenanceUpdatePage } from './features/access/MaintenanceUpdatePage'
 import { RecoveryPage } from './features/access/RecoveryPage'
 import { SessionExpiredPage } from './features/access/SessionExpiredPage'
 import { WelcomeTourPage } from './features/access/WelcomeTourPage'
+import { PaymentsPage } from './features/finance/PaymentsPage'
+import { CashflowPage } from './features/finance/CashflowPage'
+import { PlansPage } from './features/plans/PlansPage'
+import { ReportsPage } from './features/reports/ReportsPage'
 import { AppointmentDrawer } from './features/operations/AppointmentDrawer'
 import { GlobalSearchModal } from './features/operations/GlobalSearchModal'
 import { LockScreenPage } from './features/operations/LockScreenPage'
@@ -102,6 +115,7 @@ function App(): React.JSX.Element {
                 <Route path="/recovery" element={<RecoveryPage />} />
                 <Route path="/welcome" element={<WelcomeTourPage />} />
                 <Route path="/maintenance" element={<MaintenanceUpdatePage />} />
+                <Route path="/queue/c6" element={<WaitingDisplayPage />} />
                 <Route element={<AuthenticatedLayout />}>
                   {/* B1-B4 Overview Routes */}
                   <Route path="/dashboard" element={<DashboardPage />} />
@@ -115,29 +129,40 @@ function App(): React.JSX.Element {
                   <Route path="/chairside" element={<ChairsidePage />} />
                   <Route path="/fast-visit" element={<FastVisitPage />} />
 
-                  {/* C1-C7 Queue & Chairside Workflows */}
+                  {/* C1-C7 Queue & Panels Workflows */}
                   <Route path="/queue" element={<QueuePage />} />
                   <Route path="/queue/c1b" element={<QueuePage presetMode="c1b" />} />
+                  <Route path="/queue/c5" element={<QueuePage presetMode="offline" />} />
                   <Route path="/queue/offline" element={<QueuePage presetMode="offline" />} />
+                  {import.meta.env.DEV && (
+                    <>
+                      <Route path="/queue/empty" element={<QueuePage presetMode="empty" />} />
+                      <Route path="/queue/loading" element={<QueuePage presetMode="loading" />} />
+                      <Route path="/queue/error" element={<QueuePage presetMode="error" />} />
+                    </>
+                  )}
                   <Route path="/queue/c3b" element={<EmergencyConfirmedPage />} />
                   <Route path="/queue/c4a" element={<PatientCheckPage />} />
-                  <Route path="/queue/c6" element={<WaitingDisplayPage />} />
                   <Route path="/queue/c7" element={<QueueAnalysisPage />} />
 
                   {/* Linked Sub-Pages from B1-B4 Cards */}
                   <Route path="/stock/alerts" element={<StockAlertsPage />} />
                   <Route path="/followups/tomorrow" element={<TomorrowRemindersPage />} />
 
-                  {/* Secondary Sidebar Modules (Role-Guarded) */}
+                  {/* D1-D9 Calendar & Appointment Scheduling */}
+                  <Route path="/agenda" element={<AgendaDayPage />} />
+                  <Route path="/agenda/week" element={<AgendaWeekPage />} />
+                  <Route path="/agenda/month" element={<AgendaMonthPage />} />
+                  <Route path="/agenda/d4b" element={<AppointmentConflictPage />} />
+                  <Route path="/agenda/appointment/:id" element={<AppointmentDetailPage />} />
                   <Route
-                    path="/agenda"
-                    element={
-                      <ModuleWorkspacePage
-                        title="Agenda & RDV"
-                        subtitle="Planification des consultations et créneaux du cabinet."
-                      />
-                    }
+                    path="/agenda/appointment/:id/cancel"
+                    element={<AppointmentCancelPage />}
                   />
+                  <Route path="/agenda/waitlist" element={<AppointmentWaitlistPage />} />
+                  <Route path="/agenda/plans" element={<AppointmentPlansPage />} />
+                  <Route path="/agenda/plans/:planId" element={<AppointmentPlansPage />} />
+                  <Route path="/agenda/closures" element={<AppointmentClosuresPage />} />
                   <Route
                     path="/patients"
                     element={
@@ -157,16 +182,7 @@ function App(): React.JSX.Element {
                       />
                     }
                   />
-                  <Route
-                    path="/plans"
-                    element={
-                      <ModuleWorkspacePage
-                        title="Plans & devis"
-                        subtitle="Suivi des plans de traitement et devis."
-                        allowedRoles={['DENTIST', 'INFORMATICIENNE']}
-                      />
-                    }
-                  />
+                  <Route path="/plans" element={<PlansPage />} />
                   <Route
                     path="/imaging"
                     element={
@@ -235,36 +251,9 @@ function App(): React.JSX.Element {
                       />
                     }
                   />
-                  <Route
-                    path="/payments"
-                    element={
-                      <ModuleWorkspacePage
-                        title="Paiements"
-                        subtitle="Encaissement rapide et reçus de versement."
-                        allowedRoles={['DENTIST', 'RECEPTIONIST']}
-                      />
-                    }
-                  />
-                  <Route
-                    path="/cashflow"
-                    element={
-                      <ModuleWorkspacePage
-                        title="Caisse & dépenses"
-                        subtitle="Coffre financier, clôture de caisse et dépenses."
-                        allowedRoles={['DENTIST']}
-                      />
-                    }
-                  />
-                  <Route
-                    path="/reports"
-                    element={
-                      <ModuleWorkspacePage
-                        title="Rapports & analyses"
-                        subtitle="Indicateurs financiers, rétention et activité."
-                        allowedRoles={['DENTIST']}
-                      />
-                    }
-                  />
+                  <Route path="/payments" element={<PaymentsPage />} />
+                  <Route path="/cashflow" element={<CashflowPage />} />
+                  <Route path="/reports" element={<ReportsPage />} />
                   <Route
                     path="/system"
                     element={

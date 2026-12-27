@@ -38,6 +38,9 @@ export async function getPatientTreatments(patientId, requestingUser) {
     error.statusCode = 403;
     throw error;
   }
+  if (requestingUser.tokenType === 'staff' && requestingUser.role === 'ASSISTANT') {
+    const error = new Error('Access denied for treatment plan details'); error.statusCode = 403; throw error;
+  }
 
   const treatments = await prisma.treatmentPlan.findMany({
     where: { patientId },
@@ -49,8 +52,8 @@ export async function getPatientTreatments(patientId, requestingUser) {
       oralProposalNotes: true,
       progressSummary: true,
       totalPriceDA: true,
-      totalPaidDA: true,
-      remainingBalanceDA: true,
+      ...(requestingUser.tokenType === 'patient' || requestingUser.role === 'DENTIST' || requestingUser.role === 'RECEPTIONIST'
+        ? { totalPaidDA: true, remainingBalanceDA: true } : {}),
       isCompleted: true,
       startDate: true,
       updatedAt: true,

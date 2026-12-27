@@ -100,7 +100,9 @@ export async function getPatientSessions(patientId, requestingUser) {
         },
       },
       prescriptions: true,
-      payments: true,
+      ...(requestingUser.tokenType === 'patient' || requestingUser.role === 'DENTIST' || requestingUser.role === 'RECEPTIONIST'
+        ? { payments: { select: { id: true, amountPaidDA: true, paymentMethod: true, paymentDate: true, treatmentPlanId: true } } }
+        : {}),
     },
   });
 

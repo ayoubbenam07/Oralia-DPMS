@@ -22,6 +22,7 @@ export { Pagination, type PaginationProps } from './Pagination'
 export { ProgressBar, type ProgressBarProps } from './ProgressBar'
 export { ProtectedRoute } from './ProtectedRoute'
 export { Select, type SelectOption, type SelectProps } from './Select'
+export { Sidebar, type SidebarProps } from './Sidebar'
 export {
   Checkbox,
   RadioGroup,
