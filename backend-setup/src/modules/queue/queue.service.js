@@ -1,65 +1,94 @@
+import crypto from 'crypto';
 import prisma from '../../config/db.js';
 import { getIO } from '../../config/socket.js';
 import { sendCallbackNotification } from '../../utils/push.util.js';
+import { writeAuditLog } from '../../config/dbContext.js';
+import { httpError } from '../../utils/dental.util.js';
 
-// ─── Helpers ────────────────────────────────────────────────
-
-/**
- * Returns the start-of-day Date for today (UTC, date-only).
- */
 function getTodayDate() {
   const now = new Date();
-  return new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+}
+
+function appointmentTokenFor(item) {
+  const basis = item.appointmentId || item.id;
+  return crypto.createHash('sha256').update(`oralia-token:${basis}`).digest('hex').slice(0, 24);
 }
 
 /**
- * Recalculates estimatedStartTime for every WAITING / CALLED_BACK item today,
- * based on cumulative estimatedDurationMins from position 1 upward.
+ * Stages minimal-data queue state in `oralia_sync_outbox` ONLY when the patient
+ * has an active accepted Oralia consent and has a smartphone.
+ * Never includes patient names, diagnoses, or financial data.
  */
+async function stageSyncOutboxIfConsented(item, patientsAhead, estimatedWaitMins, callFlag) {
+  if (!item.patient || item.patient.noSmartphone) return;
+
+  const latestConsent = await prisma.oraliaConsent.findFirst({
+    where: { patientId: item.patientId },
+    orderBy: { consentedAt: 'desc' },
+  });
+
+  if (!latestConsent || !latestConsent.accepted || latestConsent.withdrawnAt) {
+    return;
+  }
+
+  await prisma.oraliaSyncOutbox.create({
+    data: {
+      appointmentToken: appointmentTokenFor(item),
+      queueItemId: item.id,
+      patientsAhead,
+      estimatedWaitMins,
+      callFlag,
+      status: 'PENDING',
+    },
+  });
+}
+
 async function recalcEstimatedTimes() {
   const today = getTodayDate();
 
   const items = await prisma.waitingQueueItem.findMany({
     where: {
       queueDate: today,
+      isArchived: false,
       status: { in: ['WAITING_IN_CLINIC', 'CALLED_BACK', 'STEPPED_OUT'] },
     },
     orderBy: { queuePosition: 'asc' },
+    include: {
+      patient: { select: { id: true, noSmartphone: true } },
+    },
   });
 
   const baseTime = new Date();
   let cumulativeMinutes = 0;
 
-  for (const item of items) {
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
     const estimatedStart = new Date(baseTime.getTime() + cumulativeMinutes * 60_000);
     await prisma.waitingQueueItem.update({
       where: { id: item.id },
       data: { estimatedStartTime: estimatedStart },
     });
+    await stageSyncOutboxIfConsented(item, i, cumulativeMinutes, item.status === 'CALLED_BACK');
     cumulativeMinutes += item.estimatedDurationMins;
   }
 }
 
-/**
- * Emits socket events after queue changes.
- */
 async function emitQueueUpdates() {
   const io = getIO();
   const today = getTodayDate();
 
   const updatedQueue = await prisma.waitingQueueItem.findMany({
-    where: { queueDate: today },
+    where: { queueDate: today, isArchived: false },
     orderBy: { queuePosition: 'asc' },
     include: {
-      patient: { select: { id: true, surname: true, firstName: true, telephone: true, isNewPatient: true } },
+      patient: { select: { id: true, fileNumber: true, surname: true, firstName: true, telephone: true, isNewPatient: true, noSmartphone: true } },
       appointment: true,
     },
   });
 
-  // Notify all staff screens
   io.to('clinic_staff').emit('queue:updated', updatedQueue);
 
-  // Notify each patient of their position change
   for (const item of updatedQueue) {
     io.to(`patient_${item.patientId}`).emit('queue:my_position_changed', {
       queuePosition: item.queuePosition,
@@ -69,43 +98,35 @@ async function emitQueueUpdates() {
   }
 }
 
-// ─── Service Functions ──────────────────────────────────────
-
-/**
- * 1. Get the full queue for today (staff view).
- */
 export async function getTodayQueue() {
   const today = getTodayDate();
 
   return prisma.waitingQueueItem.findMany({
-    where: { queueDate: today },
+    where: { queueDate: today, isArchived: false },
     orderBy: { queuePosition: 'asc' },
     include: {
-      patient: { select: { id: true, surname: true, firstName: true, telephone: true, isNewPatient: true } },
+      patient: { select: { id: true, fileNumber: true, surname: true, firstName: true, telephone: true, isNewPatient: true, noSmartphone: true } },
       appointment: true,
     },
   });
 }
 
-/**
- * 2. Get a patient's own queue status (privacy-filtered).
- */
 export async function getMyQueueStatus(patientId) {
   const today = getTodayDate();
 
   const myItem = await prisma.waitingQueueItem.findFirst({
-    where: { queueDate: today, patientId },
+    where: { queueDate: today, patientId, isArchived: false },
   });
 
   if (!myItem) {
     return { in_queue: false };
   }
 
-  // Count patients ahead who are still waiting or called back
   const patientsBefore = await prisma.waitingQueueItem.count({
     where: {
       queueDate: today,
-      status: { in: ['WAITING_IN_CLINIC', 'CALLED_BACK'] },
+      isArchived: false,
+      status: { in: ['WAITING_IN_CLINIC', 'CALLED_BACK', 'STEPPED_OUT'] },
       queuePosition: { lt: myItem.queuePosition },
     },
   });
@@ -122,17 +143,23 @@ export async function getMyQueueStatus(patientId) {
   };
 }
 
-/**
- * 3. Check in a patient to the live queue.
- */
-export async function checkInPatient(data) {
+export async function checkInPatient(data, actor, ipAddress) {
   const today = getTodayDate();
 
-  if (data.isEmergency) {
-    return insertEmergency(data);
+  const patient = await prisma.patient.findFirst({ where: { id: data.patientId, isArchived: false } });
+  if (!patient) throw httpError('Patient not found', 404);
+
+  if (data.appointmentId) {
+    const appt = await prisma.appointment.findFirst({ where: { id: data.appointmentId, isArchived: false } });
+    if (!appt || appt.patientId !== data.patientId) {
+      throw httpError('Appointment not found for this patient', 404);
+    }
   }
 
-  // Get the next position (max + 1)
+  if (data.isEmergency) {
+    return insertEmergency(data, actor, ipAddress);
+  }
+
   const maxItem = await prisma.waitingQueueItem.findFirst({
     where: { queueDate: today },
     orderBy: { queuePosition: 'desc' },
@@ -151,9 +178,21 @@ export async function checkInPatient(data) {
       status: 'WAITING_IN_CLINIC',
     },
     include: {
-      patient: { select: { id: true, surname: true, firstName: true, telephone: true, isNewPatient: true } },
+      patient: { select: { id: true, fileNumber: true, surname: true, firstName: true, telephone: true, isNewPatient: true } },
     },
   });
+
+  if (actor) {
+    await writeAuditLog(prisma, {
+      actorId: actor.id,
+      actorRole: actor.role,
+      action: 'QUEUE_CHECK_IN',
+      objectType: 'WaitingQueueItem',
+      objectId: item.id,
+      afterJson: { patientId: item.patientId, queuePosition: item.queuePosition },
+      ipAddress,
+    });
+  }
 
   await recalcEstimatedTimes();
   await emitQueueUpdates();
@@ -161,32 +200,46 @@ export async function checkInPatient(data) {
   return item;
 }
 
-/**
- * 4. Insert an emergency patient at position 1, shifting everyone else down.
- */
-export async function insertEmergency(data) {
+export async function insertEmergency(data, actor, ipAddress) {
   const today = getTodayDate();
 
-  // Shift all existing waiting items down by 1 position
-  await prisma.waitingQueueItem.updateMany({
-    where: { queueDate: today },
-    data: { queuePosition: { increment: 1 } },
-  });
+  const patient = await prisma.patient.findFirst({ where: { id: data.patientId, isArchived: false } });
+  if (!patient) throw httpError('Patient not found', 404);
 
-  const item = await prisma.waitingQueueItem.create({
-    data: {
-      queueDate: today,
-      patientId: data.patientId,
-      appointmentId: data.appointmentId || null,
-      queuePosition: 1,
-      isEmergency: true,
-      isNewPatientPriority: data.isNewPatientPriority || false,
-      estimatedDurationMins: data.estimatedDurationMins || 18,
-      status: 'WAITING_IN_CLINIC',
-    },
-    include: {
-      patient: { select: { id: true, surname: true, firstName: true, telephone: true, isNewPatient: true } },
-    },
+  const item = await prisma.$transaction(async (tx) => {
+    await tx.waitingQueueItem.updateMany({
+      where: { queueDate: today, isArchived: false },
+      data: { queuePosition: { increment: 1 } },
+    });
+
+    const created = await tx.waitingQueueItem.create({
+      data: {
+        queueDate: today,
+        patientId: data.patientId,
+        appointmentId: data.appointmentId || null,
+        queuePosition: 1,
+        isEmergency: true,
+        isNewPatientPriority: data.isNewPatientPriority || false,
+        estimatedDurationMins: data.estimatedDurationMins || 18,
+        status: 'WAITING_IN_CLINIC',
+      },
+      include: {
+        patient: { select: { id: true, fileNumber: true, surname: true, firstName: true, telephone: true, isNewPatient: true } },
+      },
+    });
+
+    if (actor) {
+      await writeAuditLog(tx, {
+        actorId: actor.id,
+        actorRole: actor.role,
+        action: 'QUEUE_EMERGENCY_INSERTED',
+        objectType: 'WaitingQueueItem',
+        objectId: created.id,
+        afterJson: { patientId: created.patientId },
+        ipAddress,
+      });
+    }
+    return created;
   });
 
   await recalcEstimatedTimes();
@@ -195,17 +248,14 @@ export async function insertEmergency(data) {
   return item;
 }
 
-/**
- * 5. Reorder queue items (drag-and-drop by receptionist/dentist).
- */
 export async function reorderQueue(items) {
   await prisma.$transaction(
     items.map((item) =>
       prisma.waitingQueueItem.update({
         where: { id: item.id },
         data: { queuePosition: item.queuePosition },
-      }),
-    ),
+      })
+    )
   );
 
   await recalcEstimatedTimes();
@@ -214,26 +264,15 @@ export async function reorderQueue(items) {
   return { success: true, reordered: items.length };
 }
 
-/**
- * 6. Mark a queue item as STEPPED_OUT.
- * If the requesting user is a patient, verify they own the item.
- */
 export async function stepOut(queueItemId, requestingUser) {
-  const item = await prisma.waitingQueueItem.findUnique({
-    where: { id: queueItemId },
+  const item = await prisma.waitingQueueItem.findFirst({
+    where: { id: queueItemId, isArchived: false },
   });
 
-  if (!item) {
-    const error = new Error('Queue item not found');
-    error.statusCode = 404;
-    throw error;
-  }
+  if (!item) throw httpError('Queue item not found', 404);
 
-  // If the user is a patient, they can only step out of their own item
   if (requestingUser.tokenType === 'patient' && requestingUser.patientId !== item.patientId) {
-    const error = new Error('You can only step out of your own queue position');
-    error.statusCode = 403;
-    throw error;
+    throw httpError('You can only step out of your own queue position', 403);
   }
 
   const updated = await prisma.waitingQueueItem.update({
@@ -251,23 +290,15 @@ export async function stepOut(queueItemId, requestingUser) {
   return updated;
 }
 
-/**
- * 7. Call back a stepped-out patient (receptionist/dentist).
- * Sends push notification and socket alert.
- */
-export async function callbackPatient(queueItemId) {
-  const item = await prisma.waitingQueueItem.findUnique({
-    where: { id: queueItemId },
+export async function callbackPatient(queueItemId, actor, ipAddress) {
+  const item = await prisma.waitingQueueItem.findFirst({
+    where: { id: queueItemId, isArchived: false },
     include: {
-      patient: { select: { id: true, surname: true, firstName: true, fcmPushToken: true } },
+      patient: { select: { id: true, surname: true, firstName: true, fcmPushToken: true, noSmartphone: true } },
     },
   });
 
-  if (!item) {
-    const error = new Error('Queue item not found');
-    error.statusCode = 404;
-    throw error;
-  }
+  if (!item) throw httpError('Queue item not found', 404);
 
   const updated = await prisma.waitingQueueItem.update({
     where: { id: queueItemId },
@@ -276,20 +307,31 @@ export async function callbackPatient(queueItemId) {
       calledBackAt: new Date(),
     },
     include: {
-      patient: { select: { id: true, surname: true, firstName: true, fcmPushToken: true } },
+      patient: { select: { id: true, surname: true, firstName: true, fcmPushToken: true, noSmartphone: true } },
     },
   });
 
-  // Send FCM push notification if patient has a token
-  if (updated.patient.fcmPushToken) {
+  await stageSyncOutboxIfConsented(updated, 0, 0, true);
+
+  if (updated.patient.fcmPushToken && !updated.patient.noSmartphone) {
     const patientName = `${updated.patient.firstName} ${updated.patient.surname}`;
     await sendCallbackNotification(updated.patient.fcmPushToken, patientName);
   }
 
-  // Emit socket alert to patient room
+  if (actor) {
+    await writeAuditLog(prisma, {
+      actorId: actor.id,
+      actorRole: actor.role,
+      action: 'QUEUE_CALLBACK',
+      objectType: 'WaitingQueueItem',
+      objectId: queueItemId,
+      ipAddress,
+    });
+  }
+
   const io = getIO();
   io.to(`patient_${updated.patientId}`).emit('queue:callback_alert', {
-    message: 'Revenez au cabinet ! C\'est bientôt votre tour.',
+    message: "Revenez au cabinet ! C'est bientôt votre tour.",
     queueItemId: updated.id,
   });
   io.to('clinic_staff').emit('queue:updated', await getTodayQueue());
@@ -297,35 +339,22 @@ export async function callbackPatient(queueItemId) {
   return updated;
 }
 
-/**
- * 8. Update a queue item's status (IN_CHAIR, DONE, etc.).
- * Sets timestamps and recalculates positions when needed.
- */
 export async function updateQueueItemStatus(queueItemId, status) {
-  const item = await prisma.waitingQueueItem.findUnique({
-    where: { id: queueItemId },
+  const item = await prisma.waitingQueueItem.findFirst({
+    where: { id: queueItemId, isArchived: false },
   });
 
-  if (!item) {
-    const error = new Error('Queue item not found');
-    error.statusCode = 404;
-    throw error;
-  }
+  if (!item) throw httpError('Queue item not found', 404);
 
   const updateData = { status };
-
-  if (status === 'IN_CHAIR') {
-    updateData.enteredChairAt = new Date();
-  } else if (status === 'DONE') {
-    updateData.completedAt = new Date();
-  }
+  if (status === 'IN_CHAIR') updateData.enteredChairAt = new Date();
+  else if (status === 'DONE') updateData.completedAt = new Date();
 
   const updated = await prisma.waitingQueueItem.update({
     where: { id: queueItemId },
     data: updateData,
   });
 
-  // Recalculate positions for patients behind when IN_CHAIR or DONE
   if (status === 'IN_CHAIR' || status === 'DONE') {
     await recalcEstimatedTimes();
   }

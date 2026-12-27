@@ -30,12 +30,14 @@ export async function processReminders() {
     // Query appointments for tomorrow where reminder has not been sent yet
     const appointments = await prisma.appointment.findMany({
       where: {
+        isArchived: false,
         appointmentDate: {
           gte: startOfTomorrow,
           lte: endOfTomorrow,
         },
         status: 'BOOKED',
         reminder24hSent: false,
+        patient: { isArchived: false, noSmartphone: false },
       },
       include: {
         patient: {

@@ -1,49 +1,81 @@
 import prisma from '../../config/db.js';
+import { writeAuditLog } from '../../config/dbContext.js';
+import { httpError } from '../../utils/dental.util.js';
 
 /**
- * Create a new treatment plan for a patient.
- * Sets remainingBalanceDA = totalPriceDA and totalPaidDA = 0.
- * Throws 404 if the patient does not exist.
+ * Derives paid and remaining balance for treatment plans directly from `v_treatment_plan_balance`
+ * (payments minus approved reversals). Stored columns on TreatmentPlan are never treated as source of truth.
  */
-export async function createTreatment(data) {
-  const patient = await prisma.patient.findUnique({ where: { id: data.patientId } });
-  if (!patient) {
-    const error = new Error('Patient not found');
-    error.statusCode = 404;
-    throw error;
-  }
-
-  const treatment = await prisma.treatmentPlan.create({
-    data: {
-      patientId: data.patientId,
-      workCategory: data.workCategory,
-      oralProposalNotes: data.oralProposalNotes ?? null,
-      totalPriceDA: data.totalPriceDA,
-      totalPaidDA: 0,
-      remainingBalanceDA: data.totalPriceDA,
-    },
-  });
-
-  return treatment;
+export async function getDerivedBalancesForPatient(patientId, dbClient = prisma) {
+  const rows = await dbClient.$queryRaw`
+    SELECT "treatmentPlanId", "totalPriceDA", "grossPaidDA", "reversedDA", "totalPaidDA", "remainingBalanceDA"
+    FROM "v_treatment_plan_balance"
+    WHERE "patientId" = ${patientId} AND "isArchived" = false
+  `;
+  return new Map(rows.map((r) => [r.treatmentPlanId, r]));
 }
 
-/**
- * Get all treatment plans for a patient, ordered by startDate DESC.
- * If the requesting user is a patient, they can only view their own treatments.
- */
+export async function createTreatment(data, actor, ipAddress) {
+  const patient = await prisma.patient.findFirst({ where: { id: data.patientId, isArchived: false } });
+  if (!patient) throw httpError('Patient not found', 404);
+
+  const treatment = await prisma.$transaction(async (tx) => {
+    const created = await tx.treatmentPlan.create({
+      data: {
+        patientId: data.patientId,
+        workCategory: data.workCategory,
+        oralProposalNotes: data.oralProposalNotes ?? null,
+        totalPriceDA: data.totalPriceDA,
+        sessionsPlanned: data.sessionsPlanned ?? 1,
+        sessionsDone: 0,
+        ...(data.items && data.items.length > 0
+          ? {
+              items: {
+                create: data.items.map((item, idx) => ({
+                  clinicActId: item.clinicActId ?? null,
+                  actName: item.actName,
+                  toothFdi: item.toothFdi ?? null,
+                  priceDa: item.priceDa,
+                  status: item.status ?? 'PLANNED',
+                  sortOrder: item.sortOrder ?? idx,
+                })),
+              },
+            }
+          : {}),
+      },
+      include: { items: { orderBy: { sortOrder: 'asc' } } },
+    });
+
+    await writeAuditLog(tx, {
+      actorId: actor.id,
+      actorRole: actor.role,
+      action: 'TREATMENT_PLAN_CREATED',
+      objectType: 'TreatmentPlan',
+      objectId: created.id,
+      afterJson: { patientId: created.patientId, workCategory: created.workCategory, totalPriceDA: created.totalPriceDA },
+      ipAddress,
+    });
+    return created;
+  });
+
+  const { totalPaidDA: _dp, remainingBalanceDA: _dr, ...rest } = treatment;
+  return {
+    ...rest,
+    totalPaidDA: 0,
+    remainingBalanceDA: treatment.totalPriceDA,
+  };
+}
+
 export async function getPatientTreatments(patientId, requestingUser) {
-  // If requesting user is a patient, verify they can only see their own treatments
   if (requestingUser.tokenType === 'patient' && requestingUser.patientId !== patientId) {
-    const error = new Error('Access denied. You can only view your own treatments.');
-    error.statusCode = 403;
-    throw error;
+    throw httpError('Access denied. You can only view your own treatments.', 403);
   }
   if (requestingUser.tokenType === 'staff' && requestingUser.role === 'ASSISTANT') {
-    const error = new Error('Access denied for treatment plan details'); error.statusCode = 403; throw error;
+    throw httpError('Access denied for treatment plan details', 403);
   }
 
   const treatments = await prisma.treatmentPlan.findMany({
-    where: { patientId },
+    where: { patientId, isArchived: false },
     orderBy: { startDate: 'desc' },
     select: {
       id: true,
@@ -51,35 +83,113 @@ export async function getPatientTreatments(patientId, requestingUser) {
       workCategory: true,
       oralProposalNotes: true,
       progressSummary: true,
+      sessionsPlanned: true,
+      sessionsDone: true,
       totalPriceDA: true,
-      ...(requestingUser.tokenType === 'patient' || requestingUser.role === 'DENTIST' || requestingUser.role === 'RECEPTIONIST'
-        ? { totalPaidDA: true, remainingBalanceDA: true } : {}),
       isCompleted: true,
       startDate: true,
       updatedAt: true,
+      items: { orderBy: { sortOrder: 'asc' } },
     },
   });
 
-  return treatments;
-}
+  const includeBalances =
+    requestingUser.tokenType === 'patient' ||
+    requestingUser.role === 'DENTIST' ||
+    requestingUser.role === 'RECEPTIONIST';
 
-/**
- * Update a treatment plan by ID.
- * If isCompleted is set to true, marks the plan as complete.
- * Throws 404 if the treatment plan is not found.
- */
-export async function updateTreatment(id, data) {
-  const existing = await prisma.treatmentPlan.findUnique({ where: { id } });
-  if (!existing) {
-    const error = new Error('Treatment plan not found');
-    error.statusCode = 404;
-    throw error;
+  if (!includeBalances) {
+    return treatments;
   }
 
-  const treatment = await prisma.treatmentPlan.update({
-    where: { id },
-    data,
+  const balanceMap = await getDerivedBalancesForPatient(patientId);
+  return treatments.map((plan) => {
+    const derived = balanceMap.get(plan.id);
+    return {
+      ...plan,
+      totalPaidDA: derived ? Number(derived.totalPaidDA) : 0,
+      remainingBalanceDA: derived ? Number(derived.remainingBalanceDA) : plan.totalPriceDA,
+    };
+  });
+}
+
+export async function updateTreatment(id, data, actor, ipAddress) {
+  const existing = await prisma.treatmentPlan.findFirst({ where: { id, isArchived: false } });
+  if (!existing) throw httpError('Treatment plan not found', 404);
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const plan = await tx.treatmentPlan.update({
+      where: { id },
+      data,
+      include: { items: { orderBy: { sortOrder: 'asc' } } },
+    });
+    await writeAuditLog(tx, {
+      actorId: actor.id,
+      actorRole: actor.role,
+      action: 'TREATMENT_PLAN_UPDATED',
+      objectType: 'TreatmentPlan',
+      objectId: id,
+      afterJson: data,
+      ipAddress,
+    });
+    return plan;
   });
 
-  return treatment;
+  const balanceMap = await getDerivedBalancesForPatient(updated.patientId);
+  const derived = balanceMap.get(updated.id);
+  const { totalPaidDA: _dp, remainingBalanceDA: _dr, ...rest } = updated;
+  return {
+    ...rest,
+    totalPaidDA: derived ? Number(derived.totalPaidDA) : 0,
+    remainingBalanceDA: derived ? Number(derived.remainingBalanceDA) : updated.totalPriceDA,
+  };
+}
+
+export async function addTreatmentPlanItem(treatmentPlanId, data) {
+  const plan = await prisma.treatmentPlan.findFirst({ where: { id: treatmentPlanId, isArchived: false } });
+  if (!plan) throw httpError('Treatment plan not found', 404);
+
+  return prisma.treatmentPlanItem.create({
+    data: {
+      treatmentPlanId,
+      clinicActId: data.clinicActId ?? null,
+      actName: data.actName,
+      toothFdi: data.toothFdi ?? null,
+      priceDa: data.priceDa,
+      status: data.status ?? 'PLANNED',
+      sortOrder: data.sortOrder ?? 0,
+    },
+  });
+}
+
+export async function updateTreatmentPlanItem(itemId, data) {
+  const existing = await prisma.treatmentPlanItem.findUnique({ where: { id: itemId } });
+  if (!existing) throw httpError('Treatment plan item not found', 404);
+
+  return prisma.treatmentPlanItem.update({
+    where: { id: itemId },
+    data,
+  });
+}
+
+export async function archiveTreatmentPlan(id, actor, ipAddress) {
+  const existing = await prisma.treatmentPlan.findUnique({ where: { id } });
+  if (!existing) throw httpError('Treatment plan not found', 404);
+  if (existing.isArchived) throw httpError('Treatment plan already archived', 409);
+
+  return prisma.$transaction(async (tx) => {
+    const plan = await tx.treatmentPlan.update({
+      where: { id },
+      data: { isArchived: true, archivedAt: new Date(), archivedById: actor.id },
+    });
+    await writeAuditLog(tx, {
+      actorId: actor.id,
+      actorRole: actor.role,
+      action: 'TREATMENT_PLAN_ARCHIVED',
+      objectType: 'TreatmentPlan',
+      objectId: id,
+      ipAddress,
+    });
+    return plan;
+  });
 }

@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { authenticate, patientOnly } from '../../middlewares/auth.middleware.js';
 import { requireRole, allStaff } from '../../middlewares/rbac.middleware.js';
-import { validate, validateQuery } from '../../middlewares/validate.middleware.js';
+import { validate, validateQuery, uuidParam } from '../../middlewares/validate.middleware.js';
+import { publicBookingRateLimiter } from '../../middlewares/rateLimit.middleware.js';
 import {
   staffBookingSchema,
   newPatientBookingSchema,
@@ -12,71 +13,23 @@ import * as appointmentsController from './appointments.controller.js';
 
 const router = Router();
 
-// GET / — List appointments by date (all staff)
-router.get(
-  '/',
-  authenticate,
-  allStaff,
-  validateQuery(appointmentsQuerySchema),
-  appointmentsController.getAppointmentsByDate,
-);
+router.get('/', authenticate, allStaff, validateQuery(appointmentsQuerySchema), appointmentsController.getAppointmentsByDate);
+router.get('/quota-status', authenticate, allStaff, validateQuery(appointmentsQuerySchema), appointmentsController.getQuotaStatus);
+router.post('/staff', authenticate, requireRole('DENTIST', 'INFORMATICIENNE', 'RECEPTIONIST'), validate(staffBookingSchema), appointmentsController.createStaffBooking);
+router.post('/new-patient', publicBookingRateLimiter, validate(newPatientBookingSchema), appointmentsController.createNewPatientBooking);
 
-// GET /quota-status — New vs existing patient quota (all staff)
-router.get(
-  '/quota-status',
-  authenticate,
-  allStaff,
-  validateQuery(appointmentsQuerySchema),
-  appointmentsController.getQuotaStatus,
-);
+router.get('/my', authenticate, patientOnly, appointmentsController.getMyAppointments);
+router.patch('/:id/confirm', authenticate, patientOnly, uuidParam('id'), appointmentsController.confirmAppointment);
+router.patch('/:id/absence', authenticate, patientOnly, uuidParam('id'), appointmentsController.reportAbsence);
 
-// POST /staff — Staff books an appointment for existing patient
-router.post(
-  '/staff',
-  authenticate,
-  requireRole('DENTIST', 'INFORMATICIENNE', 'RECEPTIONIST'),
-  validate(staffBookingSchema),
-  appointmentsController.createStaffBooking,
-);
-
-// POST /new-patient — Public new patient self-booking
-router.post(
-  '/new-patient',
-  validate(newPatientBookingSchema),
-  appointmentsController.createNewPatientBooking,
-);
-
-// GET /my — Patient views their own appointments
-router.get(
-  '/my',
-  authenticate,
-  patientOnly,
-  appointmentsController.getMyAppointments,
-);
-
-// PATCH /:id/confirm — Patient confirms their appointment
-router.patch(
-  '/:id/confirm',
-  authenticate,
-  patientOnly,
-  appointmentsController.confirmAppointment,
-);
-
-// PATCH /:id/absence — Patient reports they cannot attend (sets CANCELLED)
-router.patch(
-  '/:id/absence',
-  authenticate,
-  patientOnly,
-  appointmentsController.reportAbsence,
-);
-
-// PATCH /:id/status — Staff updates appointment status
+// Only DENTIST, INFORMATICIENNE, RECEPTIONIST may mutate appointment status (ASSISTANT is read-only)
 router.patch(
   '/:id/status',
   authenticate,
-  allStaff,
+  requireRole('DENTIST', 'INFORMATICIENNE', 'RECEPTIONIST'),
+  uuidParam('id'),
   validate(updateStatusSchema),
-  appointmentsController.updateAppointmentStatus,
+  appointmentsController.updateAppointmentStatus
 );
 
 export default router;

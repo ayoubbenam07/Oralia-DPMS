@@ -1,111 +1,131 @@
 import prisma from '../../config/db.js';
+import { writeAuditLog } from '../../config/dbContext.js';
+import { httpError } from '../../utils/dental.util.js';
 
-export async function createSession(data, recordedById) {
+export async function createSession(data, actor, ipAddress) {
   const {
     patientId,
     treatmentPlanId,
     workPerformed,
+    toothFdi,
     progressNotes,
     postOpInstructions,
     nextSessionDateFixed,
   } = data;
 
-  const patient = await prisma.patient.findUnique({
-    where: { id: patientId },
+  const patient = await prisma.patient.findFirst({
+    where: { id: patientId, isArchived: false },
   });
-
-  if (!patient) {
-    const error = new Error('Patient not found');
-    error.statusCode = 404;
-    throw error;
-  }
+  if (!patient) throw httpError('Patient not found', 404);
 
   if (treatmentPlanId) {
-    const plan = await prisma.treatmentPlan.findUnique({
-      where: { id: treatmentPlanId },
+    const plan = await prisma.treatmentPlan.findFirst({
+      where: { id: treatmentPlanId, isArchived: false },
     });
-    if (!plan) {
-      const error = new Error('Treatment plan not found');
-      error.statusCode = 404;
-      throw error;
+    if (!plan) throw httpError('Treatment plan not found', 404);
+    if (plan.patientId !== patientId) {
+      throw httpError('Treatment plan does not belong to specified patient', 400);
     }
   }
 
-  // Create session
-  const session = await prisma.clinicalSession.create({
-    data: {
-      patientId,
-      treatmentPlanId: treatmentPlanId || null,
-      workPerformed,
-      progressNotes,
-      postOpInstructions: postOpInstructions || null,
-      nextSessionDateFixed: nextSessionDateFixed ? new Date(nextSessionDateFixed) : null,
-      recordedById,
-    },
-    include: {
-      patient: {
-        select: {
-          id: true,
-          firstName: true,
-          surname: true,
-          telephone: true,
+  return prisma.$transaction(async (tx) => {
+    const session = await tx.clinicalSession.create({
+      data: {
+        patientId,
+        treatmentPlanId: treatmentPlanId || null,
+        workPerformed,
+        toothFdi: toothFdi ?? null,
+        progressNotes,
+        postOpInstructions: postOpInstructions || null,
+        nextSessionDateFixed: nextSessionDateFixed ? new Date(nextSessionDateFixed) : null,
+        recordedById: actor.id,
+      },
+      include: {
+        patient: {
+          select: { id: true, fileNumber: true, firstName: true, surname: true, telephone: true },
+        },
+        recordedBy: {
+          select: { id: true, fullName: true, role: true },
         },
       },
-      recordedBy: {
-        select: {
-          id: true,
-          fullName: true,
-          role: true,
-        },
-      },
-    },
-  });
-
-  // C7: Flip isNewPatient to false once first treatment starts / first session recorded
-  if (patient.isNewPatient) {
-    await prisma.patient.update({
-      where: { id: patientId },
-      data: { isNewPatient: false },
     });
-  }
 
-  return session;
+    if (treatmentPlanId) {
+      await tx.treatmentPlan.update({
+        where: { id: treatmentPlanId },
+        data: { sessionsDone: { increment: 1 } },
+      });
+    }
+
+    if (patient.isNewPatient) {
+      await tx.patient.update({
+        where: { id: patientId },
+        data: { isNewPatient: false },
+      });
+    }
+
+    await writeAuditLog(tx, {
+      actorId: actor.id,
+      actorRole: actor.role,
+      action: 'CLINICAL_SESSION_CREATED',
+      objectType: 'ClinicalSession',
+      objectId: session.id,
+      afterJson: { patientId, treatmentPlanId, workPerformed, toothFdi },
+      ipAddress,
+    });
+
+    return session;
+  });
 }
 
 export async function getPatientSessions(patientId, requestingUser) {
-  // If patient token, restrict to own profile
   if (requestingUser.tokenType === 'patient' && requestingUser.patientId !== patientId) {
-    const error = new Error('Access denied. You can only view your own sessions.');
-    error.statusCode = 403;
-    throw error;
+    throw httpError('Access denied. You can only view your own sessions.', 403);
+  }
+  if (requestingUser.tokenType === 'staff' && requestingUser.role === 'RECEPTIONIST') {
+    throw httpError('Clinical session notes are restricted to clinical staff', 403);
   }
 
-  // C2: Strictly latest first (DESC)
-  const sessions = await prisma.clinicalSession.findMany({
-    where: { patientId },
+  return prisma.clinicalSession.findMany({
+    where: { patientId, isArchived: false },
     orderBy: { sessionDate: 'desc' },
     include: {
       treatmentPlan: {
-        select: {
-          id: true,
-          workCategory: true,
-          progressSummary: true,
-        },
+        select: { id: true, workCategory: true, progressSummary: true },
       },
       recordedBy: {
-        select: {
-          id: true,
-          fullName: true,
-          role: true,
-        },
+        select: { id: true, fullName: true, role: true },
       },
-      prescriptions: true,
-      ...(requestingUser.tokenType === 'patient' || requestingUser.role === 'DENTIST' || requestingUser.role === 'RECEPTIONIST'
-        ? { payments: { select: { id: true, amountPaidDA: true, paymentMethod: true, paymentDate: true, treatmentPlanId: true } } }
+      prescriptions: { where: { isArchived: false } },
+      ...(requestingUser.tokenType === 'patient' || requestingUser.role === 'DENTIST'
+        ? {
+            payments: {
+              select: { id: true, amountPaidDA: true, paymentMethod: true, paymentDate: true, treatmentPlanId: true },
+            },
+          }
         : {}),
     },
   });
-
-  return sessions;
 }
 
+export async function archiveSession(sessionId, actor, ipAddress) {
+  const existing = await prisma.clinicalSession.findUnique({ where: { id: sessionId } });
+  if (!existing) throw httpError('Clinical session not found', 404);
+  if (existing.isArchived) throw httpError('Clinical session already archived', 409);
+
+  return prisma.$transaction(async (tx) => {
+    const archived = await tx.clinicalSession.update({
+      where: { id: sessionId },
+      data: { isArchived: true, archivedAt: new Date(), archivedById: actor.id },
+    });
+    await writeAuditLog(tx, {
+      actorId: actor.id,
+      actorRole: actor.role,
+      action: 'CLINICAL_SESSION_ARCHIVED',
+      objectType: 'ClinicalSession',
+      objectId: sessionId,
+      ipAddress,
+    });
+    return archived;
+  });
+}

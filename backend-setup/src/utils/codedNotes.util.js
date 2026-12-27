@@ -1,25 +1,15 @@
+import prisma from '../config/db.js';
+
 /**
  * Coded Notes Parser (C5)
- * 
- * Converts clinic shorthand codes entered by the receptionist
- * into integer amountPaidDA values while preserving the original code.
- * 
- * Pattern: "V" + multiplier → multiplier × 1,000 DA
- *   V1 → 1,000 DA
- *   V2 → 2,000 DA
- *   V5 → 5,000 DA
- *   V10 → 10,000 DA
- *   V15 → 15,000 DA
- *   etc.
+ *
+ * Resolves clinic shorthand codes (`V1=1000`, `V2=2000`, `V5=5000`, `V10=10000`, `V40=40000`)
+ * from the `payment_code` lookup table first, with fallback to `V<n>` pattern (`n * 1000 DA`),
+ * while still permitting free integer DA amounts.
  */
 
 const CODED_NOTE_REGEX = /^V(\d+)$/i;
 
-/**
- * Parses a coded note string into an amount in DA.
- * @param {string} code - The shorthand code (e.g., "V1", "V5")
- * @returns {{ amount: number, code: string } | null} - Parsed amount or null if not a valid code
- */
 export function parseCodedNote(code) {
   if (!code || typeof code !== 'string') return null;
 
@@ -27,7 +17,7 @@ export function parseCodedNote(code) {
   if (!match) return null;
 
   const multiplier = parseInt(match[1], 10);
-  if (multiplier <= 0 || isNaN(multiplier)) return null;
+  if (multiplier <= 0 || Number.isNaN(multiplier)) return null;
 
   return {
     amount: multiplier * 1000,
@@ -36,29 +26,38 @@ export function parseCodedNote(code) {
 }
 
 /**
- * Resolves a payment amount from either a direct amountPaidDA or a coded note.
- * @param {{ amountPaidDA?: number, codedNote?: string }} input
- * @returns {{ amountPaidDA: number, codedNote: string | null }}
+ * Resolves a payment amount from `payment_code` DB lookup, shorthand regex, or direct `amountPaidDA`.
  */
-export function resolvePaymentAmount({ amountPaidDA, codedNote }) {
-  // If a coded note is provided, parse it
-  if (codedNote) {
-    const parsed = parseCodedNote(codedNote);
+export async function resolvePaymentAmount({ amountPaidDA, codedNote }, dbClient = prisma) {
+  if (codedNote && codedNote.trim().length > 0) {
+    const normalizedCode = codedNote.trim().toUpperCase();
+    const lookup = await dbClient.paymentCode.findUnique({
+      where: { code: normalizedCode },
+    });
+
+    if (lookup && lookup.isActive) {
+      return { amountPaidDA: lookup.amountDa, codedNote: lookup.code };
+    }
+
+    const parsed = parseCodedNote(normalizedCode);
     if (parsed) {
       return { amountPaidDA: parsed.amount, codedNote: parsed.code };
     }
-    // If code is invalid but amountPaidDA was also provided, use that
+
     if (amountPaidDA && amountPaidDA > 0) {
-      return { amountPaidDA, codedNote };
+      return { amountPaidDA, codedNote: codedNote.trim() };
     }
-    throw new Error(`Invalid coded note: "${codedNote}". Expected format: V1, V2, V5, etc.`);
+
+    const err = new Error(`Invalid coded note: "${codedNote}". Expected V1, V2, V5, V10, V40, etc.`);
+    err.statusCode = 400;
+    throw err;
   }
 
-  // No coded note, use direct amount
   if (!amountPaidDA || amountPaidDA <= 0) {
-    throw new Error('Either a valid amountPaidDA or codedNote is required.');
+    const err = new Error('Either a valid positive amountPaidDA or codedNote is required.');
+    err.statusCode = 400;
+    throw err;
   }
 
   return { amountPaidDA, codedNote: null };
 }
-
