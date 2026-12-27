@@ -235,7 +235,7 @@ export function Sidebar({
       data-collapsed={collapsed ? 'true' : 'false'}
       className={[
         'sidebar-shell relative flex shrink-0 flex-col justify-between border-r border-border bg-app',
-        collapsed ? 'w-[72px] px-2.5 py-3' : 'w-[248px] px-3.5 py-3'
+        collapsed ? 'w-[72px] px-2.5 py-3' : 'w-[260px] px-3 py-3'
       ].join(' ')}
       aria-label="Barre latérale"
     >
@@ -318,7 +318,7 @@ export function Sidebar({
               title={collapsed ? OVERVIEW_NAV_ITEM.label : undefined}
               className={[
                 'sidebar-row-pill mb-1.5 flex h-[40px] w-full shrink-0 cursor-pointer items-center rounded-[12px] border text-[15px] leading-[22px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-deep',
-                collapsed ? 'justify-center px-0' : 'gap-2.5 px-3',
+                collapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5',
                 overviewActive
                   ? 'border-border bg-card font-semibold text-deep shadow-soft'
                   : 'border-transparent font-medium text-ink hover:bg-card/70'
@@ -362,7 +362,7 @@ export function Sidebar({
                   title={collapsed ? group.label : undefined}
                   className={[
                     'sidebar-row-pill relative flex h-[40px] w-full shrink-0 cursor-pointer items-center rounded-[12px] border text-[15px] leading-[22px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-deep',
-                    collapsed ? 'justify-center px-0' : 'gap-2.5 px-3',
+                    collapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5',
                     isCurrentGroup
                       ? 'border-mint bg-tint font-semibold text-deep'
                       : isOpen
@@ -505,7 +505,7 @@ export function Sidebar({
             </Tooltip>
           </div>
         ) : (
-          <div className="flex items-center gap-2 rounded-[12px] px-1 py-1">
+          <div className="flex items-center gap-2 rounded-[12px] px-0.5 py-1">
             <AvatarBadge initials={persona.initials} tone="teal" size="md" />
             <div className="sidebar-label min-w-0 flex-1 whitespace-nowrap">
               <div className="truncate text-[13px] font-bold leading-[18px] text-ink">
@@ -515,13 +515,13 @@ export function Sidebar({
                 {persona.roleLabel} · {persona.pcStation}
               </div>
             </div>
-            <div className="flex shrink-0 items-center gap-0.5">
+            <div className="flex shrink-0 items-center">
               <Tooltip content="Verrouiller (Ctrl+L)">
                 <button
                   type="button"
                   onClick={onLock}
                   aria-label="Verrouiller (Ctrl+L)"
-                  className="inline-flex size-8 cursor-pointer items-center justify-center rounded-[10px] text-muted transition-colors hover:bg-card hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-deep"
+                  className="inline-flex size-7 cursor-pointer items-center justify-center rounded-[8px] text-muted transition-colors hover:bg-card hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-deep"
                 >
                   <Lock className="size-4" />
                 </button>
@@ -531,7 +531,7 @@ export function Sidebar({
                   type="button"
                   onClick={onLogout}
                   aria-label="Déconnexion"
-                  className="inline-flex size-8 cursor-pointer items-center justify-center rounded-[10px] text-muted transition-colors hover:bg-card hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-deep"
+                  className="inline-flex size-7 cursor-pointer items-center justify-center rounded-[8px] text-muted transition-colors hover:bg-card hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-deep"
                 >
                   <LogOut className="size-4" />
                 </button>
