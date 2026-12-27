@@ -1,9 +1,10 @@
+import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowLeft, Check } from 'lucide-react'
 import { Button } from '../../components/Button'
 import { useClinicStore } from '../../hooks/useClinicStore'
 
-const SHIFTED_PATIENTS = [
+const FALLBACK_SHIFTED_PATIENTS = [
   { id: 'q-nadia', name: 'Nadia Mansouri', updatedWait: '≈ 36 min' },
   { id: 'q-lina', name: 'Lina Boudiaf', updatedWait: '≈ 54 min' },
   { id: 'q-amine', name: 'Amine Hamidi', updatedWait: '≈ 72 min' },
@@ -11,10 +12,31 @@ const SHIFTED_PATIENTS = [
 ]
 
 export function EmergencyConfirmedPage(): React.JSX.Element {
-  const { emergencyConfirm, markEmergencyPatientNotified, showToast } = useClinicStore()
+  const { queue, emergencyConfirm, markEmergencyPatientNotified, showToast } = useClinicStore()
   const navigate = useNavigate()
 
   const notifiedIds = emergencyConfirm?.notifiedIds ?? []
+
+  const shiftedRows = useMemo(() => {
+    const nonEmergency = queue
+      .filter((item) => !item.isEmergency)
+      .slice(0, 5)
+      .map((item, idx) => ({
+        id: item.id,
+        name: item.fullName,
+        updatedWait:
+          item.waitLabel && item.waitLabel !== 'Prête' ? item.waitLabel : `≈ ${(idx + 2) * 18} min`
+      }))
+    return nonEmergency.length > 0 ? nonEmergency : FALLBACK_SHIFTED_PATIENTS
+  }, [queue])
+
+  const allNotified =
+    shiftedRows.length > 0 && shiftedRows.every((row) => notifiedIds.includes(row.id))
+
+  const handleNotifyAll = (): void => {
+    shiftedRows.forEach((row) => markEmergencyPatientNotified(row.id))
+    showToast('Tous les patients décalés ont été marqués comme prévenus.')
+  }
 
   return (
     <div className="mx-auto flex max-w-[1040px] flex-col gap-6">
@@ -24,6 +46,7 @@ export function EmergencyConfirmedPage(): React.JSX.Element {
             Urgence insérée
           </h1>
           <p className="mt-1 text-[15px] font-medium leading-[22px] text-muted">
+            {emergencyConfirm?.patientName ? `${emergencyConfirm.patientName} · ` : ''}
             Priorité de passage confirmée par Dr. Benali.
           </p>
         </div>
@@ -41,7 +64,18 @@ export function EmergencyConfirmedPage(): React.JSX.Element {
 
       {/* Patients to Notify Table */}
       <section className="rounded-[24px] bg-card p-6 shadow-soft">
-        <h2 className="text-[20px] font-bold leading-[28px] text-ink">Patients à prévenir</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-[20px] font-bold leading-[28px] text-ink">Patients à prévenir</h2>
+          {!allNotified && (
+            <button
+              type="button"
+              onClick={handleNotifyAll}
+              className="cursor-pointer text-[13px] font-bold text-deep hover:underline"
+            >
+              Tout marquer prévenu
+            </button>
+          )}
+        </div>
 
         <div className="mt-4 overflow-x-auto">
           <table className="w-full text-left">
@@ -53,7 +87,7 @@ export function EmergencyConfirmedPage(): React.JSX.Element {
               </tr>
             </thead>
             <tbody className="divide-y divide-border text-[15px]">
-              {SHIFTED_PATIENTS.map((row) => {
+              {shiftedRows.map((row) => {
                 const isDone = notifiedIds.includes(row.id)
                 return (
                   <tr key={row.id}>

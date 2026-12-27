@@ -1,10 +1,22 @@
+import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react'
 import { Button } from '../../components/Button'
-import { QUEUE_TIMELINE_TODAY } from '../../data/clinicMockData'
+import { useClinicStore } from '../../hooks/useClinicStore'
+import { useQueueTimelineQuery } from './useQueueQueries'
+
+type TimelineFilter = 'ALL' | 'COMPLETED' | 'IN_CHAIR' | 'WAITING'
 
 export function QueueAnalysisPage(): React.JSX.Element {
+  const { queueTimeline } = useClinicStore()
+  useQueueTimelineQuery()
   const navigate = useNavigate()
+  const [filter, setFilter] = useState<TimelineFilter>('ALL')
+
+  const filteredRows = useMemo(() => {
+    if (filter === 'ALL') return queueTimeline
+    return queueTimeline.filter((row) => row.status === filter)
+  }, [filter, queueTimeline])
 
   return (
     <div className="mx-auto flex max-w-[1040px] flex-col gap-6">
@@ -25,7 +37,34 @@ export function QueueAnalysisPage(): React.JSX.Element {
       </div>
 
       <section className="rounded-[24px] bg-card p-6 shadow-soft">
-        <h2 className="text-[20px] font-bold leading-[28px] text-ink">Chronologie du jour</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-[20px] font-bold leading-[28px] text-ink">Chronologie du jour</h2>
+
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                { id: 'ALL', label: 'Tous' },
+                { id: 'IN_CHAIR', label: 'Au fauteuil' },
+                { id: 'WAITING', label: 'En attente' },
+                { id: 'COMPLETED', label: 'Sortis' }
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setFilter(tab.id)}
+                className={[
+                  'cursor-pointer rounded-full px-3 py-1 text-[12px] font-semibold transition',
+                  filter === tab.id
+                    ? 'bg-tint text-deep'
+                    : 'bg-app text-muted hover:bg-tint/60 hover:text-ink'
+                ].join(' ')}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
 
         <div className="mt-4 overflow-x-auto">
           <table className="w-full text-left">
@@ -38,7 +77,7 @@ export function QueueAnalysisPage(): React.JSX.Element {
               </tr>
             </thead>
             <tbody className="divide-y divide-border text-[15px]">
-              {QUEUE_TIMELINE_TODAY.map((row) => (
+              {filteredRows.map((row) => (
                 <tr key={row.id}>
                   <td className="py-3.5 pr-4 font-semibold text-ink">{row.patientName}</td>
                   <td className="py-3.5 pr-4 text-ink tabular-nums">{row.arrivedAt}</td>

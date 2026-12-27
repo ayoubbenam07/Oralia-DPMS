@@ -7,8 +7,10 @@ import type {
   NewDossierToday,
   PatientRecord,
   QueuePatient,
+  QueueTimelineEntry,
   SearchResultItem,
   StockAlertItem,
+  TodayAppointmentOption,
   TomorrowReminder
 } from '../types/clinic'
 import type { StaffRole } from '../types/auth'
@@ -445,23 +447,74 @@ export const KARIM_BENALI_RECORD: PatientRecord = {
   nextVisitDate: 'Non fixée'
 }
 
-export const QUEUE_TIMELINE_TODAY = [
+export const TODAY_APPOINTMENT_OPTIONS: TodayAppointmentOption[] = [
+  {
+    id: 'apt-nadia',
+    patientName: 'Nadia Mansouri',
+    phone: '0661 98 76 54',
+    reason: 'Consultation',
+    scheduledTime: '10:15',
+    isNewPatient: true
+  },
+  {
+    id: 'apt-lina',
+    patientName: 'Lina Boudiaf',
+    phone: '0551 44 19 82',
+    reason: 'Soins conservateurs',
+    scheduledTime: '10:30',
+    isNewPatient: false
+  },
+  {
+    id: 'apt-sofia',
+    patientName: 'Sofia Amrani',
+    phone: '0770 88 12 45',
+    reason: 'Contrôle · séance 3/4',
+    scheduledTime: '11:00',
+    isNewPatient: false
+  },
+  {
+    id: 'apt-karim',
+    patientName: 'Karim Benali',
+    phone: '0555 12 34 56',
+    reason: 'Suivi implantologie',
+    scheduledTime: '11:30',
+    isNewPatient: false
+  }
+]
+
+export const QUEUE_TIMELINE_TODAY: QueueTimelineEntry[] = [
   {
     id: 'tl-1',
     patientName: 'Yacine Boudiaf',
     arrivedAt: '09:10',
     inChairAt: '09:27',
-    exitedAt: '09:45'
+    exitedAt: '09:45',
+    status: 'COMPLETED'
   },
   {
     id: 'tl-2',
     patientName: 'Sofia Aït Ali',
     arrivedAt: '09:35',
     inChairAt: '09:53',
-    exitedAt: '10:11'
+    exitedAt: '10:11',
+    status: 'COMPLETED'
   },
-  { id: 'tl-3', patientName: 'Rachid Kaci', arrivedAt: '10:12', inChairAt: '10:30', exitedAt: '—' },
-  { id: 'tl-4', patientName: 'Nadia Mansouri', arrivedAt: '10:30', inChairAt: '—', exitedAt: '—' }
+  {
+    id: 'tl-3',
+    patientName: 'Rachid Kaci',
+    arrivedAt: '10:12',
+    inChairAt: '10:30',
+    exitedAt: '—',
+    status: 'IN_CHAIR'
+  },
+  {
+    id: 'tl-4',
+    patientName: 'Nadia Mansouri',
+    arrivedAt: '10:30',
+    inChairAt: '—',
+    exitedAt: '—',
+    status: 'WAITING'
+  }
 ]
 
 export const GLOBAL_SEARCH_ITEMS: SearchResultItem[] = [

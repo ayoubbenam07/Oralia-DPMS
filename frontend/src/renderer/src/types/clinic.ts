@@ -1,6 +1,6 @@
 import type { StaffRole, StaffUser } from './auth'
 
-export type QueueStatus = 'WAITING' | 'LEFT' | 'IN_CHAIR' | 'COMPLETED'
+export type QueueStatus = 'WAITING' | 'LEFT' | 'CALLED_BACK' | 'IN_CHAIR' | 'COMPLETED'
 
 export type AvatarTone = 'teal' | 'violet' | 'amber' | 'warning'
 
@@ -26,6 +26,7 @@ export interface QueuePatient {
   dossierId: string
   phone: string
   isNewPatient: boolean
+  isEmergency?: boolean
   status: QueueStatus
   waitLabel: string
   estimatedMinutes: number
@@ -37,6 +38,25 @@ export interface QueuePatient {
   arrivedAt?: string
   enteredChairAt?: string
   exitedAt?: string
+  callbackOutcome?: string
+}
+
+export interface QueueTimelineEntry {
+  id: string
+  patientName: string
+  arrivedAt: string
+  inChairAt: string
+  exitedAt: string
+  status: 'COMPLETED' | 'IN_CHAIR' | 'WAITING'
+}
+
+export interface TodayAppointmentOption {
+  id: string
+  patientName: string
+  phone: string
+  reason: string
+  scheduledTime: string
+  isNewPatient: boolean
 }
 
 export interface ChairsideSession {

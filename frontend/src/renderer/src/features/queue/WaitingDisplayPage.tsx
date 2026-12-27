@@ -1,28 +1,42 @@
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, ChevronRight } from 'lucide-react'
 import { useClinicStore } from '../../hooks/useClinicStore'
 
 export function WaitingDisplayPage(): React.JSX.Element {
   const { queue } = useClinicStore()
   const navigate = useNavigate()
+  const [ticketOffset, setTicketOffset] = useState(0)
 
-  const activeTicket = queue[0]?.ticketNumber ?? 'A-014'
-  const nextTickets = queue.slice(1, 4).map((item) => item.ticketNumber)
+  const tickets = queue.length > 0 ? queue.map((item) => item.ticketNumber) : ['A-014', 'A-015']
+  const safeOffset = ticketOffset % tickets.length
+  const orderedTickets = [...tickets.slice(safeOffset), ...tickets.slice(0, safeOffset)]
+
+  const activeTicket = orderedTickets[0] ?? 'A-014'
+  const nextTickets = orderedTickets.slice(1, 4)
 
   return (
-    <div className="flex min-h-[calc(100vh-140px)] flex-col justify-between">
+    <div className="flex min-h-screen flex-col justify-between bg-app px-10 py-8 text-ink">
       <div className="flex items-center justify-between">
         <span className="text-[18px] font-bold text-deep">Oralia · Cabinet Dr. Benali</span>
         <div className="flex items-center gap-4">
-          <span className="text-[20px] font-semibold text-muted tabular-nums">10:42</span>
+          <button
+            type="button"
+            onClick={() => setTicketOffset((prev) => prev + 1)}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-[10px] border border-border bg-card px-3 py-1.5 text-[13px] font-semibold text-deep opacity-70 transition hover:bg-tint hover:opacity-100"
+          >
+            <span>Ticket suivant</span>
+            <ChevronRight className="size-4" />
+          </button>
           <button
             type="button"
             onClick={() => navigate('/queue')}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-[10px] border border-border bg-card px-3 py-1.5 text-[13px] font-semibold text-muted hover:text-ink"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-[10px] border border-border bg-card px-3 py-1.5 text-[13px] font-semibold text-muted opacity-70 transition hover:text-ink hover:opacity-100"
           >
             <ArrowLeft className="size-4" />
             Quitter l’affichage
           </button>
+          <span className="text-[20px] font-semibold text-muted tabular-nums">10:42</span>
         </div>
       </div>
 

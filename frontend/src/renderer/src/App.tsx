@@ -102,6 +102,7 @@ function App(): React.JSX.Element {
                 <Route path="/recovery" element={<RecoveryPage />} />
                 <Route path="/welcome" element={<WelcomeTourPage />} />
                 <Route path="/maintenance" element={<MaintenanceUpdatePage />} />
+                <Route path="/queue/c6" element={<WaitingDisplayPage />} />
                 <Route element={<AuthenticatedLayout />}>
                   {/* B1-B4 Overview Routes */}
                   <Route path="/dashboard" element={<DashboardPage />} />
@@ -115,13 +116,20 @@ function App(): React.JSX.Element {
                   <Route path="/chairside" element={<ChairsidePage />} />
                   <Route path="/fast-visit" element={<FastVisitPage />} />
 
-                  {/* C1-C7 Queue & Chairside Workflows */}
+                  {/* C1-C7 Queue & Panels Workflows */}
                   <Route path="/queue" element={<QueuePage />} />
                   <Route path="/queue/c1b" element={<QueuePage presetMode="c1b" />} />
+                  <Route path="/queue/c5" element={<QueuePage presetMode="offline" />} />
                   <Route path="/queue/offline" element={<QueuePage presetMode="offline" />} />
+                  {import.meta.env.DEV && (
+                    <>
+                      <Route path="/queue/empty" element={<QueuePage presetMode="empty" />} />
+                      <Route path="/queue/loading" element={<QueuePage presetMode="loading" />} />
+                      <Route path="/queue/error" element={<QueuePage presetMode="error" />} />
+                    </>
+                  )}
                   <Route path="/queue/c3b" element={<EmergencyConfirmedPage />} />
                   <Route path="/queue/c4a" element={<PatientCheckPage />} />
-                  <Route path="/queue/c6" element={<WaitingDisplayPage />} />
                   <Route path="/queue/c7" element={<QueueAnalysisPage />} />
 
                   {/* Linked Sub-Pages from B1-B4 Cards */}
