@@ -228,6 +228,21 @@ export const NAV_GROUPS: NavGroupDef[] = [
   }
 ]
 
+export interface AgendaSubRouteDef {
+  id: 'day' | 'week' | 'month' | 'waitlist' | 'plans' | 'closures'
+  label: string
+  path: string
+}
+
+export const AGENDA_SUB_ROUTES: AgendaSubRouteDef[] = [
+  { id: 'day', label: 'Jour', path: '/agenda' },
+  { id: 'week', label: 'Semaine', path: '/agenda/week' },
+  { id: 'month', label: 'Mois', path: '/agenda/month' },
+  { id: 'waitlist', label: 'Liste d’attente RDV', path: '/agenda/waitlist' },
+  { id: 'plans', label: 'Plans de séances', path: '/agenda/plans' },
+  { id: 'closures', label: 'Fermetures & congés', path: '/agenda/closures' }
+]
+
 export function isNavRouteActive(pathname: string, itemPath: string): boolean {
   if (itemPath === '/dashboard') {
     return (
@@ -245,6 +260,9 @@ export function isNavRouteActive(pathname: string, itemPath: string): boolean {
       pathname === '/chairside' ||
       pathname === '/fast-visit'
     )
+  }
+  if (itemPath === '/agenda') {
+    return pathname.startsWith('/agenda')
   }
   if (itemPath === '/stock') {
     return pathname.startsWith('/stock')
