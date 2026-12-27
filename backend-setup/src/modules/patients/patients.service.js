@@ -55,7 +55,7 @@ export async function createPatient(data) {
  * Fetch a patient's full profile with related data.
  * Throws 404 if the patient is not found.
  */
-export async function getPatientById(id) {
+export async function getPatientById(id, requestingUser) {
   const patient = await prisma.patient.findUnique({
     where: { id },
     include: {
@@ -76,6 +76,12 @@ export async function getPatientById(id) {
     const error = new Error('Patient not found');
     error.statusCode = 404;
     throw error;
+  }
+
+  if (requestingUser.role === 'ASSISTANT') {
+    patient.treatmentPlans = patient.treatmentPlans.map(({ totalPriceDA, totalPaidDA, remainingBalanceDA, ...plan }) => plan);
+  } else if (requestingUser.role === 'INFORMATICIENNE') {
+    patient.treatmentPlans = patient.treatmentPlans.map(({ totalPaidDA, remainingBalanceDA, ...plan }) => plan);
   }
 
   return patient;

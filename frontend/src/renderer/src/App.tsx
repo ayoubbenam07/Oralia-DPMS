@@ -18,6 +18,10 @@ import { MaintenanceUpdatePage } from './features/access/MaintenanceUpdatePage'
 import { RecoveryPage } from './features/access/RecoveryPage'
 import { SessionExpiredPage } from './features/access/SessionExpiredPage'
 import { WelcomeTourPage } from './features/access/WelcomeTourPage'
+import { PaymentsPage } from './features/finance/PaymentsPage'
+import { CashflowPage } from './features/finance/CashflowPage'
+import { PlansPage } from './features/plans/PlansPage'
+import { ReportsPage } from './features/reports/ReportsPage'
 import { AppointmentDrawer } from './features/operations/AppointmentDrawer'
 import { GlobalSearchModal } from './features/operations/GlobalSearchModal'
 import { LockScreenPage } from './features/operations/LockScreenPage'
@@ -165,16 +169,7 @@ function App(): React.JSX.Element {
                       />
                     }
                   />
-                  <Route
-                    path="/plans"
-                    element={
-                      <ModuleWorkspacePage
-                        title="Plans & devis"
-                        subtitle="Suivi des plans de traitement et devis."
-                        allowedRoles={['DENTIST', 'INFORMATICIENNE']}
-                      />
-                    }
-                  />
+                  <Route path="/plans" element={<PlansPage />} />
                   <Route
                     path="/imaging"
                     element={
@@ -243,36 +238,9 @@ function App(): React.JSX.Element {
                       />
                     }
                   />
-                  <Route
-                    path="/payments"
-                    element={
-                      <ModuleWorkspacePage
-                        title="Paiements"
-                        subtitle="Encaissement rapide et reçus de versement."
-                        allowedRoles={['DENTIST', 'RECEPTIONIST']}
-                      />
-                    }
-                  />
-                  <Route
-                    path="/cashflow"
-                    element={
-                      <ModuleWorkspacePage
-                        title="Caisse & dépenses"
-                        subtitle="Coffre financier, clôture de caisse et dépenses."
-                        allowedRoles={['DENTIST']}
-                      />
-                    }
-                  />
-                  <Route
-                    path="/reports"
-                    element={
-                      <ModuleWorkspacePage
-                        title="Rapports & analyses"
-                        subtitle="Indicateurs financiers, rétention et activité."
-                        allowedRoles={['DENTIST']}
-                      />
-                    }
-                  />
+                  <Route path="/payments" element={<PaymentsPage />} />
+                  <Route path="/cashflow" element={<CashflowPage />} />
+                  <Route path="/reports" element={<ReportsPage />} />
                   <Route
                     path="/system"
                     element={
