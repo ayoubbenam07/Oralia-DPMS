@@ -1,6 +1,5 @@
 import { useState, type FormEvent, type KeyboardEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { AxiosError } from 'axios'
 import { Lock } from 'lucide-react'
 import { getSecurityPolicy } from '../api/admin.api'
 import { Banner } from '../components/Banner'
@@ -8,6 +7,7 @@ import { Button } from '../components/Button'
 import { Input } from '../components/Input'
 import { AuthLayout } from '../features/access/AuthLayout'
 import { useAuth } from '../hooks/useAuth'
+import { classifyApiError, SERVER_UNREACHABLE_MESSAGE } from '../lib/apiError'
 import {
   getDetectedStation,
   hasSeenTour,
@@ -15,7 +15,7 @@ import {
   wasUncleanShutdown
 } from '../lib/accessSettings'
 
-type LoginFailureMode = 'none' | 'invalid' | 'locked' | 'disabled'
+type LoginFailureMode = 'none' | 'invalid' | 'unreachable' | 'refused' | 'locked' | 'disabled'
 
 const ATTEMPTS_PREFIX = 'oralia_login_attempts_'
 
@@ -96,17 +96,11 @@ export function LoginPage(): React.JSX.Element {
       }
       navigate('/dashboard', { replace: true })
     } catch (err) {
-      const axiosErr = err as AxiosError<{ message?: string; error?: string; code?: string }>
-      const status = axiosErr.response?.status
-      const rawMessage = axiosErr.response?.data?.message || axiosErr.response?.data?.error || ''
-      const normalized = rawMessage.toLowerCase()
-      const message =
-        normalized === 'invalid username or password'
-          ? 'Identifiant ou mot de passe incorrect'
-          : rawMessage
+      const info = classifyApiError(err)
+      const normalized = info.serverMessage.toLowerCase()
 
       if (
-        status === 403 &&
+        info.status === 403 &&
         (normalized.includes('désactivé') ||
           normalized.includes('disabled') ||
           normalized.includes('inactive'))
@@ -115,21 +109,36 @@ export function LoginPage(): React.JSX.Element {
         return
       }
 
-      if (status === 423 || normalized.includes('verrouillé') || normalized.includes('locked')) {
+      if (
+        info.status === 423 ||
+        normalized.includes('verrouillé') ||
+        normalized.includes('locked')
+      ) {
         setStoredAttempts(cleanUsername, maxAttempts)
         setFailureMode('locked')
         return
       }
 
-      const nextAttempts = priorAttempts + 1
-      setStoredAttempts(cleanUsername, nextAttempts)
-      if (nextAttempts >= maxAttempts) {
-        setFailureMode('locked')
-      } else {
-        setRemainingAttempts(maxAttempts - nextAttempts)
-        setErrorDetail(message || null)
-        setFailureMode('invalid')
+      if (info.kind === 'unreachable' || info.kind === 'server_error') {
+        setFailureMode('unreachable')
+        return
       }
+
+      if (info.kind === 'auth') {
+        const nextAttempts = priorAttempts + 1
+        setStoredAttempts(cleanUsername, nextAttempts)
+        if (nextAttempts >= maxAttempts) {
+          setFailureMode('locked')
+        } else {
+          setRemainingAttempts(maxAttempts - nextAttempts)
+          setErrorDetail(info.serverMessage || null)
+          setFailureMode('invalid')
+        }
+        return
+      }
+
+      setErrorDetail(info.serverMessage || null)
+      setFailureMode('refused')
     } finally {
       setIsSubmitting(false)
     }
@@ -256,6 +265,18 @@ export function LoginPage(): React.JSX.Element {
           />
         )}
 
+        {failureMode === 'unreachable' && (
+          <Banner variant="warning" title={SERVER_UNREACHABLE_MESSAGE} />
+        )}
+
+        {failureMode === 'refused' && (
+          <Banner
+            variant="medical"
+            title="Connexion refusée"
+            detail={errorDetail ?? 'Le serveur a refusé la demande de connexion.'}
+          />
+        )}
+
         {failureMode === 'invalid' && (
           <Banner
             variant="medical"
@@ -269,7 +290,7 @@ export function LoginPage(): React.JSX.Element {
         )}
 
         <Button type="submit" fullWidth>
-          {failureMode === 'invalid' ? 'Réessayer' : 'Se connecter'}
+          {failureMode !== 'none' ? 'Réessayer' : 'Se connecter'}
         </Button>
       </form>
 

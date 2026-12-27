@@ -8,6 +8,7 @@ import { Input } from '../../components/Input'
 import { AuthLayout } from '../access/AuthLayout'
 import { useAuth } from '../../hooks/useAuth'
 import { getAutoLockMinutes } from '../../lib/accessSettings'
+import { classifyApiError, SERVER_UNREACHABLE_MESSAGE } from '../../lib/apiError'
 
 /**
  * A4 · Session verrouillée (Figma 3:713 & role variants in 11 Prototype).
@@ -43,6 +44,13 @@ export function LockScreenPage(): React.JSX.Element {
       }
       unlockSession()
       navigate('/dashboard', { replace: true })
+    } catch (err) {
+      const info = classifyApiError(err)
+      if (info.kind === 'unreachable' || info.kind === 'server_error') {
+        setError(SERVER_UNREACHABLE_MESSAGE)
+      } else {
+        setError('Déverrouillage refusé par le serveur.')
+      }
     } finally {
       setIsVerifying(false)
     }
