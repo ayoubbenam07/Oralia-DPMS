@@ -136,7 +136,7 @@ function DevRoleRouteToolbarInner(): React.JSX.Element {
     },
     {
       code: 'C1b',
-      label: 'Libre',
+      label: 'Fauteuil libre',
       active: location.pathname === '/queue/c1b',
       action: () => {
         enterDevBypass()
@@ -144,12 +144,30 @@ function DevRoleRouteToolbarInner(): React.JSX.Element {
       }
     },
     {
-      code: 'C1off',
-      label: 'Hors ligne',
-      active: location.pathname === '/queue/offline',
+      code: 'C1vide',
+      label: 'File vide',
+      active: location.pathname === '/queue/empty',
       action: () => {
         enterDevBypass()
-        navigate('/queue/offline')
+        navigate('/queue/empty')
+      }
+    },
+    {
+      code: 'C1load',
+      label: 'Chargement',
+      active: location.pathname === '/queue/loading',
+      action: () => {
+        enterDevBypass()
+        navigate('/queue/loading')
+      }
+    },
+    {
+      code: 'C1err',
+      label: 'Erreur file',
+      active: location.pathname === '/queue/error',
+      action: () => {
+        enterDevBypass()
+        navigate('/queue/error')
       }
     },
     {
@@ -196,6 +214,15 @@ function DevRoleRouteToolbarInner(): React.JSX.Element {
     },
     {
       code: 'C5',
+      label: 'Hors ligne',
+      active: location.pathname === '/queue/c5' || location.pathname === '/queue/offline',
+      action: () => {
+        enterDevBypass()
+        navigate('/queue/c5')
+      }
+    },
+    {
+      code: 'C5rap',
       label: 'Rappeler',
       action: () => {
         enterDevBypass()
