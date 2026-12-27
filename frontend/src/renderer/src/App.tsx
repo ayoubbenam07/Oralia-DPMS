@@ -51,6 +51,14 @@ import { QueuePage } from './features/queue/QueuePage'
 import { RecallDrawer } from './features/queue/RecallDrawer'
 import { SuspendedModal } from './features/queue/SuspendedModal'
 import { WaitingDisplayPage } from './features/queue/WaitingDisplayPage'
+import { ActivityLogPage } from './features/adminSystem/ActivityLogPage'
+import { CatalogTemplatesPage } from './features/adminSystem/CatalogTemplatesPage'
+import { ClinicSettingsPage } from './features/adminSystem/ClinicSettingsPage'
+import { DocumentTemplatesPage } from './features/adminSystem/DocumentTemplatesPage'
+import { ImportExportPage } from './features/adminSystem/ImportExportPage'
+import { OraliaConsentsPage } from './features/adminSystem/OraliaConsentsPage'
+import { SystemBackupPage } from './features/adminSystem/SystemBackupPage'
+import { SystemSyncPage } from './features/adminSystem/SystemSyncPage'
 import { AuthProvider } from './hooks/useAuth'
 import { ClinicStoreProvider, useClinicStore } from './hooks/useClinicStore'
 import { applyAppearancePreferences, getAppearancePreferences } from './lib/appearanceSettings'
@@ -254,26 +262,12 @@ function App(): React.JSX.Element {
                   <Route path="/payments" element={<PaymentsPage />} />
                   <Route path="/cashflow" element={<CashflowPage />} />
                   <Route path="/reports" element={<ReportsPage />} />
-                  <Route
-                    path="/system"
-                    element={
-                      <ModuleWorkspacePage
-                        title="Sauvegarde & système"
-                        subtitle="Sauvegardes locales et synchronisation poste."
-                        allowedRoles={['DENTIST']}
-                      />
-                    }
-                  />
-                  <Route
-                    path="/activity"
-                    element={
-                      <ModuleWorkspacePage
-                        title="Journal d’activité"
-                        subtitle="Traçabilité des actions et écritures inverses."
-                        allowedRoles={['DENTIST']}
-                      />
-                    }
-                  />
+                  {/* M1-M3 System, Backup & Activity Log (Dentiste only) */}
+                  <Route element={<ProtectedRoute allowedRoles={['DENTIST']} />}>
+                    <Route path="/system" element={<SystemBackupPage />} />
+                    <Route path="/system/sync" element={<SystemSyncPage />} />
+                    <Route path="/activity" element={<ActivityLogPage />} />
+                  </Route>
                   <Route path="/help" element={<HelpCenterPage />} />
                   <Route
                     element={
@@ -288,6 +282,12 @@ function App(): React.JSX.Element {
                     <Route path="/settings/permissions" element={<PermissionsAdminPage />} />
                     <Route path="/settings/appearance" element={<AppearanceAdminPage />} />
                     <Route path="/settings/security" element={<SecurityAdminPage />} />
+                    {/* M6-M10 Clinic Configuration, Catalog, Docs, Consents & Import/Export */}
+                    <Route path="/settings/clinic" element={<ClinicSettingsPage />} />
+                    <Route path="/settings/catalog" element={<CatalogTemplatesPage />} />
+                    <Route path="/settings/documents" element={<DocumentTemplatesPage />} />
+                    <Route path="/settings/consents" element={<OraliaConsentsPage />} />
+                    <Route path="/settings/import-export" element={<ImportExportPage />} />
                   </Route>
                   {import.meta.env.DEV && <Route path="/dev/ui" element={<DevUiShowcasePage />} />}
                   <Route path="*" element={<NotFound />} />
