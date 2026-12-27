@@ -195,7 +195,9 @@ body {
   #receipt-print,
   #receipt-print *,
   #care-sheet-print,
-  #care-sheet-print * {
+  #care-sheet-print *,
+  #agenda-print,
+  #agenda-print * {
     visibility: visible !important;
   }
 
@@ -209,7 +211,8 @@ body {
     box-shadow: none;
   }
 
-  #care-sheet-print {
+  #care-sheet-print,
+  #agenda-print {
     page: care-sheet;
     position: fixed;
     inset: 0;
@@ -221,7 +224,8 @@ body {
   }
 
   #receipt-print .print-hidden,
-  #care-sheet-print .print-hidden {
+  #care-sheet-print .print-hidden,
+  #agenda-print .print-hidden {
     display: none !important;
   }
 }

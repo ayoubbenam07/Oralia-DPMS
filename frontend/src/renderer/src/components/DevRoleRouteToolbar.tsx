@@ -30,6 +30,7 @@ function DevRoleRouteToolbarInner(): React.JSX.Element {
     openNotifications,
     openShortcuts,
     openDrawer,
+    openAppointmentDrawer,
     openModal,
     setOffline,
     setStatusBarIssue,
@@ -274,11 +275,109 @@ function DevRoleRouteToolbarInner(): React.JSX.Element {
       }
     },
     {
+      code: 'D1',
+      label: 'Agenda jour',
+      active: location.pathname === '/agenda',
+      action: () => {
+        enterDevBypass()
+        navigate('/agenda')
+      }
+    },
+    {
+      code: 'D2',
+      label: 'Semaine',
+      active: location.pathname === '/agenda/week',
+      action: () => {
+        enterDevBypass()
+        navigate('/agenda/week')
+      }
+    },
+    {
+      code: 'D3',
+      label: 'Mois',
+      active: location.pathname === '/agenda/month',
+      action: () => {
+        enterDevBypass()
+        navigate('/agenda/month')
+      }
+    },
+    {
       code: 'D4',
       label: 'Fixer RDV',
       action: () => {
         enterDevBypass()
-        openDrawer('new-appointment')
+        openAppointmentDrawer()
+      }
+    },
+    {
+      code: 'D4b',
+      label: 'Créneau pris',
+      active: location.pathname === '/agenda/d4b',
+      action: () => {
+        enterDevBypass()
+        navigate('/agenda/d4b')
+      }
+    },
+    {
+      code: 'D4c',
+      label: 'Saisie ex.',
+      action: () => {
+        enterDevBypass()
+        openAppointmentDrawer({
+          patientName: 'Lina Aït Ali',
+          phone: '0661 38 29 47',
+          planLabel: 'Soins conservateurs · séance 1/3',
+          prefillDate: '26/11/2026',
+          prefillTime: '14:45',
+          subtitleHint: 'Exemple de saisie manuelle, sur indication du dentiste.'
+        })
+      }
+    },
+    {
+      code: 'D5',
+      label: 'Fiche RDV',
+      active:
+        location.pathname.startsWith('/agenda/appointment/') &&
+        !location.pathname.endsWith('/cancel'),
+      action: () => {
+        enterDevBypass()
+        navigate('/agenda/appointment/apt-jeu26-hocine')
+      }
+    },
+    {
+      code: 'D6',
+      label: 'Annuler RDV',
+      active: location.pathname.endsWith('/cancel'),
+      action: () => {
+        enterDevBypass()
+        navigate('/agenda/appointment/apt-jeu26-hocine/cancel')
+      }
+    },
+    {
+      code: 'D7',
+      label: 'Liste att. RDV',
+      active: location.pathname === '/agenda/waitlist',
+      action: () => {
+        enterDevBypass()
+        navigate('/agenda/waitlist')
+      }
+    },
+    {
+      code: 'D8',
+      label: 'Plan séances',
+      active: location.pathname.startsWith('/agenda/plans'),
+      action: () => {
+        enterDevBypass()
+        navigate('/agenda/plans')
+      }
+    },
+    {
+      code: 'D9',
+      label: 'Fermeture',
+      active: location.pathname === '/agenda/closures',
+      action: () => {
+        enterDevBypass()
+        navigate('/agenda/closures')
       }
     },
     {

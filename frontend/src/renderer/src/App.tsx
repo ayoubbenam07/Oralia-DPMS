@@ -10,6 +10,15 @@ import { HelpCenterPage } from './features/admin/HelpCenterPage'
 import { PermissionsAdminPage } from './features/admin/PermissionsAdminPage'
 import { SecurityAdminPage } from './features/admin/SecurityAdminPage'
 import { UsersAdminPage } from './features/admin/UsersAdminPage'
+import { AgendaDayPage } from './features/appointments/AgendaDayPage'
+import { AgendaMonthPage } from './features/appointments/AgendaMonthPage'
+import { AgendaWeekPage } from './features/appointments/AgendaWeekPage'
+import { AppointmentCancelPage } from './features/appointments/AppointmentCancelPage'
+import { AppointmentClosuresPage } from './features/appointments/AppointmentClosuresPage'
+import { AppointmentConflictPage } from './features/appointments/AppointmentConflictPage'
+import { AppointmentDetailPage } from './features/appointments/AppointmentDetailPage'
+import { AppointmentPlansPage } from './features/appointments/AppointmentPlansPage'
+import { AppointmentWaitlistPage } from './features/appointments/AppointmentWaitlistPage'
 import { ChairsidePage } from './features/chairside/ChairsidePage'
 import { FastVisitPage } from './features/chairside/FastVisitPage'
 import { FirstLoginPasswordPage } from './features/access/FirstLoginPasswordPage'
@@ -140,16 +149,20 @@ function App(): React.JSX.Element {
                   <Route path="/stock/alerts" element={<StockAlertsPage />} />
                   <Route path="/followups/tomorrow" element={<TomorrowRemindersPage />} />
 
-                  {/* Secondary Sidebar Modules (Role-Guarded) */}
+                  {/* D1-D9 Calendar & Appointment Scheduling */}
+                  <Route path="/agenda" element={<AgendaDayPage />} />
+                  <Route path="/agenda/week" element={<AgendaWeekPage />} />
+                  <Route path="/agenda/month" element={<AgendaMonthPage />} />
+                  <Route path="/agenda/d4b" element={<AppointmentConflictPage />} />
+                  <Route path="/agenda/appointment/:id" element={<AppointmentDetailPage />} />
                   <Route
-                    path="/agenda"
-                    element={
-                      <ModuleWorkspacePage
-                        title="Agenda & RDV"
-                        subtitle="Planification des consultations et créneaux du cabinet."
-                      />
-                    }
+                    path="/agenda/appointment/:id/cancel"
+                    element={<AppointmentCancelPage />}
                   />
+                  <Route path="/agenda/waitlist" element={<AppointmentWaitlistPage />} />
+                  <Route path="/agenda/plans" element={<AppointmentPlansPage />} />
+                  <Route path="/agenda/plans/:planId" element={<AppointmentPlansPage />} />
+                  <Route path="/agenda/closures" element={<AppointmentClosuresPage />} />
                   <Route
                     path="/patients"
                     element={

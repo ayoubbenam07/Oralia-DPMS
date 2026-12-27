@@ -121,6 +121,30 @@ const PAGE_SEARCH_ITEMS: ExtendedSearchItem[] = [
     requiredZone: 'agenda'
   },
   {
+    id: 'page-agenda-waitlist',
+    category: 'PAGES',
+    title: 'Liste d’attente de rendez-vous',
+    subtitle: 'Demandes de créneaux libérés',
+    route: '/agenda/waitlist',
+    requiredZone: 'agenda'
+  },
+  {
+    id: 'page-agenda-plans',
+    category: 'PAGES',
+    title: 'Plan de séances',
+    subtitle: 'Progression des séances et dates manuelles',
+    route: '/agenda/plans',
+    requiredZone: 'agenda'
+  },
+  {
+    id: 'page-agenda-closures',
+    category: 'PAGES',
+    title: 'Fermeture exceptionnelle',
+    subtitle: 'Congés et rendez-vous à reprogrammer',
+    route: '/agenda/closures',
+    requiredZone: 'agenda'
+  },
+  {
     id: 'page-users',
     category: 'PAGES',
     title: 'Administration · Utilisateurs',

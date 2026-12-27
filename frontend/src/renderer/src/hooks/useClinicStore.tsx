@@ -1,19 +1,33 @@
 import { createContext, useCallback, useContext, useState, type ReactNode } from 'react'
 import {
+  INITIAL_APPOINTMENTS,
   INITIAL_CHAIRSIDE_SESSION,
+  INITIAL_CLINIC_CLOSURES,
   INITIAL_QUEUE,
+  INITIAL_SESSION_PLANS,
   INITIAL_TOMORROW_REMINDERS,
+  INITIAL_WAITLIST_REQUESTS,
   NADIA_CHAIRSIDE_SESSION,
   QUEUE_TIMELINE_TODAY
 } from '../data/clinicMockData'
 import type {
   ActiveDrawer,
   ActiveModal,
+  AgendaAppointment,
+  AppointmentConflictState,
+  AppointmentDrawerContext,
+  AppointmentShift,
+  AppointmentStatus,
+  CancellationReason,
   ChairsideSession,
+  ClinicClosurePeriod,
   QueuePatient,
   QueueTimelineEntry,
-  TomorrowReminder
+  TomorrowReminder,
+  TreatmentSessionPlan,
+  WaitlistRequest
 } from '../types/clinic'
+import { CLINIC_TODAY_ISO, formatIsoToManual } from '../features/appointments/calendarUtils'
 import type { CabinetNotification } from '../features/operations/NotificationDrawer'
 import type { SystemIncidentKind } from '../features/operations/SystemIncidentModal'
 
@@ -98,6 +112,14 @@ interface ClinicStoreContextValue {
   lastFastVisit: FastVisitRecord | null
   toastMessage: string | null
   toastPayload: ToastPayload | null
+  appointments: AgendaAppointment[]
+  selectedAgendaDateIso: string
+  waitlistRequests: WaitlistRequest[]
+  sessionPlans: TreatmentSessionPlan[]
+  closures: ClinicClosurePeriod[]
+  appointmentDrawerContext: AppointmentDrawerContext | null
+  appointmentConflict: AppointmentConflictState | null
+  lastClosureCallPatient: string | null
   setOffline: (offline: boolean) => void
   setStatusBarIssue: (issue: StatusBarIssue) => void
   openSystemIncident: (incident: SystemIncidentKind) => void
@@ -143,6 +165,51 @@ interface ClinicStoreContextValue {
   undoFastVisit: () => void
   finishChairsideAssistant: () => void
   updateReminderStatus: (id: string, status: TomorrowReminder['status']) => void
+  setSelectedAgendaDateIso: (dateIso: string) => void
+  openAppointmentDrawer: (context?: AppointmentDrawerContext) => void
+  clearAppointmentConflict: () => void
+  setAppointmentConflict: (conflict: AppointmentConflictState | null) => void
+  createManualAppointment: (payload: {
+    patientName: string
+    phone: string
+    dateInput: string
+    dateIso: string
+    time: string
+    shift: AppointmentShift
+    planLabel: string
+    planId?: string
+    sessionId?: string
+    waitlistId?: string
+    closureId?: string
+    closureItemId?: string
+    isNewPatient?: boolean
+    actorName?: string
+  }) => { status: 'created'; appointment: AgendaAppointment } | { status: 'conflict' }
+  updateAppointmentStatus: (
+    appointmentId: string,
+    status: AppointmentStatus,
+    actorName?: string
+  ) => void
+  cancelAppointment: (payload: {
+    appointmentId: string
+    reason: CancellationReason
+    note?: string
+    actorName?: string
+  }) => void
+  checkInAppointment: (appointmentId: string, actorName?: string) => void
+  recordWaitlistContact: (waitlistId: string, actorName?: string) => void
+  addWaitlistRequest: (payload: {
+    patientName: string
+    phone: string
+    requestLabel: string
+  }) => void
+  notifyClosurePatient: (closureId: string, itemId: string) => void
+  addClosurePeriod: (payload: {
+    title: string
+    startDateIso: string
+    endDateIso: string
+    reopenDisplay: string
+  }) => void
   resetDemoState: () => void
 }
 
@@ -210,6 +277,25 @@ export function ClinicStoreProvider({ children }: { children: ReactNode }): Reac
   const [previousChairsideSnapshot, setPreviousChairsideSnapshot] =
     useState<ChairsideSession | null>(null)
   const [toastPayload, setToastPayload] = useState<ToastPayload | null>(null)
+  const [appointments, setAppointments] = useState<AgendaAppointment[]>(INITIAL_APPOINTMENTS)
+  const [selectedAgendaDateIso, setSelectedAgendaDateIso] = useState<string>(CLINIC_TODAY_ISO)
+  const [waitlistRequests, setWaitlistRequests] =
+    useState<WaitlistRequest[]>(INITIAL_WAITLIST_REQUESTS)
+  const [sessionPlans, setSessionPlans] = useState<TreatmentSessionPlan[]>(INITIAL_SESSION_PLANS)
+  const [closures, setClosures] = useState<ClinicClosurePeriod[]>(INITIAL_CLINIC_CLOSURES)
+  const [appointmentDrawerContext, setAppointmentDrawerContext] =
+    useState<AppointmentDrawerContext | null>(null)
+  const [appointmentConflict, setAppointmentConflict] = useState<AppointmentConflictState | null>({
+    patientName: 'Lina Aït Ali',
+    phone: '0661 38 29 47',
+    dateInput: '26/11/2026',
+    timeInput: '09:30',
+    shift: 'MORNING_4H',
+    planLabel: 'Soins conservateurs · séance 1/3',
+    conflictingPatientName: 'Fatiha Bensalem',
+    isNewPatient: false
+  })
+  const [lastClosureCallPatient, setLastClosureCallPatient] = useState<string | null>(null)
 
   const showToast = useCallback((message: string | ToastPayload) => {
     setToastPayload(typeof message === 'string' ? { title: message, variant: 'success' } : message)
@@ -242,10 +328,25 @@ export function ClinicStoreProvider({ children }: { children: ReactNode }): Reac
     if (targetId) {
       setRecallTargetId(targetId)
     }
+    if (drawer === 'new-appointment') {
+      setAppointmentDrawerContext(null)
+    }
     setActiveDrawer(drawer)
   }, [])
 
-  const closeDrawer = useCallback(() => setActiveDrawer(null), [])
+  const closeDrawer = useCallback(() => {
+    setActiveDrawer(null)
+    setAppointmentDrawerContext(null)
+  }, [])
+
+  const openAppointmentDrawer = useCallback((context?: AppointmentDrawerContext) => {
+    setAppointmentDrawerContext(context ?? null)
+    setActiveDrawer('new-appointment')
+  }, [])
+
+  const clearAppointmentConflict = useCallback(() => {
+    setAppointmentConflict(null)
+  }, [])
   const openModal = useCallback((modal: ActiveModal) => setActiveModal(modal), [])
   const closeModal = useCallback(() => setActiveModal(null), [])
 
@@ -649,6 +750,292 @@ export function ClinicStoreProvider({ children }: { children: ReactNode }): Reac
     [showToast]
   )
 
+  const createManualAppointment = useCallback(
+    (payload: {
+      patientName: string
+      phone: string
+      dateInput: string
+      dateIso: string
+      time: string
+      shift: AppointmentShift
+      planLabel: string
+      planId?: string
+      sessionId?: string
+      waitlistId?: string
+      closureId?: string
+      closureItemId?: string
+      isNewPatient?: boolean
+      actorName?: string
+    }): { status: 'created'; appointment: AgendaAppointment } | { status: 'conflict' } => {
+      const existingConflict = appointments.find(
+        (apt) =>
+          apt.dateIso === payload.dateIso &&
+          apt.time === payload.time &&
+          apt.status !== 'CANCELLED' &&
+          apt.status !== 'NO_SHOW'
+      )
+
+      if (existingConflict) {
+        setAppointmentConflict({
+          patientName: payload.patientName,
+          phone: payload.phone,
+          dateInput: payload.dateInput,
+          timeInput: payload.time,
+          shift: payload.shift,
+          planLabel: payload.planLabel,
+          conflictingPatientName: existingConflict.patientName,
+          isNewPatient: Boolean(payload.isNewPatient)
+        })
+        setActiveDrawer(null)
+        return { status: 'conflict' }
+      }
+
+      const newAppointment: AgendaAppointment = {
+        id: `apt-${Date.now()}`,
+        patientName: payload.patientName.trim(),
+        phone: payload.phone.trim() || '0661 00 00 00',
+        reason: payload.planLabel.split('·')[0]?.trim() || 'Consultation',
+        dateIso: payload.dateIso,
+        time: payload.time,
+        shift: payload.shift,
+        status: 'CONFIRMED',
+        isNewPatient: Boolean(payload.isNewPatient),
+        planId: payload.planId,
+        planLabel: payload.planLabel.trim() || undefined,
+        confirmedBy: payload.actorName,
+        confirmedAtLabel: `${formatIsoToManual(CLINIC_TODAY_ISO)} à ${formatCurrentTimeLabel()}`
+      }
+
+      setAppointments((prev) =>
+        [...prev, newAppointment].sort((a, b) =>
+          a.dateIso === b.dateIso
+            ? a.time.localeCompare(b.time)
+            : a.dateIso.localeCompare(b.dateIso)
+        )
+      )
+
+      if (payload.planId && payload.sessionId) {
+        setSessionPlans((prev) =>
+          prev.map((plan) =>
+            plan.id === payload.planId
+              ? {
+                  ...plan,
+                  sessions: plan.sessions.map((s) =>
+                    s.id === payload.sessionId
+                      ? {
+                          ...s,
+                          dateDisplay: payload.dateInput,
+                          status: 'BOOKED',
+                          appointmentId: newAppointment.id
+                        }
+                      : s
+                  )
+                }
+              : plan
+          )
+        )
+      }
+
+      if (payload.waitlistId) {
+        setWaitlistRequests((prev) => prev.filter((item) => item.id !== payload.waitlistId))
+      }
+
+      if (payload.closureId && payload.closureItemId) {
+        setClosures((prev) =>
+          prev.map((closure) =>
+            closure.id === payload.closureId
+              ? {
+                  ...closure,
+                  items: closure.items.map((item) =>
+                    item.id === payload.closureItemId
+                      ? {
+                          ...item,
+                          notified: true,
+                          rescheduledDateDisplay: payload.dateInput,
+                          rescheduledTime: payload.time
+                        }
+                      : item
+                  )
+                }
+              : closure
+          )
+        )
+      }
+
+      setSelectedAgendaDateIso(payload.dateIso)
+      setAppointmentConflict(null)
+      return { status: 'created', appointment: newAppointment }
+    },
+    [appointments]
+  )
+
+  const updateAppointmentStatus = useCallback(
+    (appointmentId: string, status: AppointmentStatus, actorName?: string) => {
+      const nowLabel = `${formatIsoToManual(CLINIC_TODAY_ISO)} à ${formatCurrentTimeLabel()}`
+      setAppointments((prev) =>
+        prev.map((apt) =>
+          apt.id === appointmentId
+            ? {
+                ...apt,
+                status,
+                confirmedBy:
+                  status === 'CONFIRMED' ? (actorName ?? apt.confirmedBy) : apt.confirmedBy,
+                confirmedAtLabel: status === 'CONFIRMED' ? nowLabel : apt.confirmedAtLabel
+              }
+            : apt
+        )
+      )
+      showToast('Statut du rendez-vous mis à jour.')
+    },
+    [showToast]
+  )
+
+  const cancelAppointment = useCallback(
+    ({
+      appointmentId,
+      reason,
+      note
+    }: {
+      appointmentId: string
+      reason: CancellationReason
+      note?: string
+      actorName?: string
+    }) => {
+      setAppointments((prev) =>
+        prev.map((apt) =>
+          apt.id === appointmentId
+            ? {
+                ...apt,
+                status: 'CANCELLED',
+                cancellationReason: reason,
+                cancellationNote: note
+              }
+            : apt
+        )
+      )
+      showToast({
+        title: 'Rendez-vous annulé',
+        detail: 'Vous pouvez reprogrammer manuellement ou contacter la liste d’attente.',
+        variant: 'info'
+      })
+    },
+    [showToast]
+  )
+
+  const checkInAppointment = useCallback(
+    (appointmentId: string, actorName?: string) => {
+      const target = appointments.find((a) => a.id === appointmentId)
+      if (!target) return
+      setAppointments((prev) =>
+        prev.map((apt) => (apt.id === appointmentId ? { ...apt, status: 'ARRIVED' } : apt))
+      )
+      confirmArrival({
+        patientName: target.patientName,
+        phone: target.phone,
+        reason: target.reason,
+        noSmartphone: false,
+        isWalkIn: false,
+        actorName
+      })
+    },
+    [appointments, confirmArrival]
+  )
+
+  const recordWaitlistContact = useCallback(
+    (waitlistId: string, actorName?: string) => {
+      const target = waitlistRequests.find((w) => w.id === waitlistId)
+      setWaitlistRequests((prev) =>
+        prev.map((w) =>
+          w.id === waitlistId
+            ? {
+                ...w,
+                lastContactDate: formatIsoToManual(CLINIC_TODAY_ISO),
+                contactedToday: true
+              }
+            : w
+        )
+      )
+      if (target) {
+        showToast(`Appel consigné pour ${target.patientName}${actorName ? ` · ${actorName}` : ''}.`)
+      }
+    },
+    [showToast, waitlistRequests]
+  )
+
+  const addWaitlistRequest = useCallback(
+    (payload: { patientName: string; phone: string; requestLabel: string }) => {
+      const created: WaitlistRequest = {
+        id: `wl-${Date.now()}`,
+        patientName: payload.patientName.trim(),
+        phone: payload.phone.trim() || '0661 00 00 00',
+        requestLabel: payload.requestLabel.trim() || 'Un rendez-vous plus tôt',
+        lastContactDate: formatIsoToManual(CLINIC_TODAY_ISO)
+      }
+      setWaitlistRequests((prev) => [created, ...prev])
+      showToast(`${created.patientName} ajouté(e) à la liste d’attente de rendez-vous.`)
+    },
+    [showToast]
+  )
+
+  const notifyClosurePatient = useCallback((closureId: string, itemId: string) => {
+    let patientName: string | null = null
+    setClosures((prev) =>
+      prev.map((closure) => {
+        if (closure.id !== closureId) return closure
+        return {
+          ...closure,
+          items: closure.items.map((item) => {
+            if (item.id !== itemId) return item
+            patientName = item.patientName
+            return { ...item, notified: true }
+          })
+        }
+      })
+    )
+    if (patientName) {
+      setLastClosureCallPatient(patientName)
+    }
+  }, [])
+
+  const addClosurePeriod = useCallback(
+    (payload: {
+      title: string
+      startDateIso: string
+      endDateIso: string
+      reopenDisplay: string
+    }) => {
+      const affected = appointments
+        .filter(
+          (a) =>
+            a.dateIso >= payload.startDateIso &&
+            a.dateIso <= payload.endDateIso &&
+            a.status !== 'CANCELLED'
+        )
+        .map((a) => ({
+          id: `cl-${a.id}`,
+          patientName: a.patientName,
+          phone: a.phone,
+          initialDateDisplay: formatIsoToManual(a.dateIso),
+          initialDateIso: a.dateIso,
+          notified: false
+        }))
+
+      const newClosure: ClinicClosurePeriod = {
+        id: `closure-${Date.now()}`,
+        title: payload.title.trim() || 'Fermeture exceptionnelle',
+        startDateIso: payload.startDateIso,
+        endDateIso: payload.endDateIso,
+        startDisplay: formatIsoToManual(payload.startDateIso).slice(0, 5),
+        endDisplay: formatIsoToManual(payload.endDateIso),
+        reopenDisplay: payload.reopenDisplay.trim() || 'Reprise selon horaires du cabinet',
+        items: affected
+      }
+      setClosures((prev) => [newClosure, ...prev])
+      showToast(`Fermeture enregistrée (${newClosure.startDisplay} – ${newClosure.endDisplay}).`)
+    },
+    [appointments, showToast]
+  )
+
   const resetDemoState = useCallback(() => {
     setQueue(INITIAL_QUEUE)
     setQueueTimeline(QUEUE_TIMELINE_TODAY)
@@ -664,6 +1051,13 @@ export function ClinicStoreProvider({ children }: { children: ReactNode }): Reac
     setTomorrowReminders(INITIAL_TOMORROW_REMINDERS)
     setLastFastVisit(null)
     setPreviousChairsideSnapshot(null)
+    setAppointments(INITIAL_APPOINTMENTS)
+    setSelectedAgendaDateIso(CLINIC_TODAY_ISO)
+    setWaitlistRequests(INITIAL_WAITLIST_REQUESTS)
+    setSessionPlans(INITIAL_SESSION_PLANS)
+    setClosures(INITIAL_CLINIC_CLOSURES)
+    setAppointmentDrawerContext(null)
+    setLastClosureCallPatient(null)
   }, [])
 
   return (
@@ -690,6 +1084,14 @@ export function ClinicStoreProvider({ children }: { children: ReactNode }): Reac
         lastFastVisit,
         toastMessage: toastPayload?.title ?? null,
         toastPayload,
+        appointments,
+        selectedAgendaDateIso,
+        waitlistRequests,
+        sessionPlans,
+        closures,
+        appointmentDrawerContext,
+        appointmentConflict,
+        lastClosureCallPatient,
         setOffline: setIsOffline,
         setStatusBarIssue,
         openSystemIncident,
@@ -723,6 +1125,18 @@ export function ClinicStoreProvider({ children }: { children: ReactNode }): Reac
         undoFastVisit,
         finishChairsideAssistant,
         updateReminderStatus,
+        setSelectedAgendaDateIso,
+        openAppointmentDrawer,
+        clearAppointmentConflict,
+        setAppointmentConflict,
+        createManualAppointment,
+        updateAppointmentStatus,
+        cancelAppointment,
+        checkInAppointment,
+        recordWaitlistContact,
+        addWaitlistRequest,
+        notifyClosurePatient,
+        addClosurePeriod,
         resetDemoState
       }}
     >
