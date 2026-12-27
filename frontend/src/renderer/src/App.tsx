@@ -51,6 +51,11 @@ import { QueuePage } from './features/queue/QueuePage'
 import { RecallDrawer } from './features/queue/RecallDrawer'
 import { SuspendedModal } from './features/queue/SuspendedModal'
 import { WaitingDisplayPage } from './features/queue/WaitingDisplayPage'
+import { AnnouncementsPage } from './features/announcements/AnnouncementsPage'
+import { HealthTipsFaqPage } from './features/announcements/HealthTipsFaqPage'
+import { InternalMessagingPage } from './features/announcements/InternalMessagingPage'
+import { StaffSchedulePage } from './features/announcements/StaffSchedulePage'
+import { TeamTasksPage } from './features/announcements/TeamTasksPage'
 import { AuthProvider } from './hooks/useAuth'
 import { ClinicStoreProvider, useClinicStore } from './hooks/useClinicStore'
 import { applyAppearancePreferences, getAppearancePreferences } from './lib/appearanceSettings'
@@ -232,25 +237,24 @@ function App(): React.JSX.Element {
                       />
                     }
                   />
+                  {/* K1-K5 Announcements, Leave & Team (Role-Guarded per Figma) */}
+                  <Route path="/tasks" element={<TeamTasksPage />} />
+                  <Route path="/tasks/messages" element={<InternalMessagingPage />} />
+                  <Route element={<ProtectedRoute allowedRoles={['DENTIST']} />}>
+                    <Route path="/tasks/schedule" element={<StaffSchedulePage />} />
+                  </Route>
                   <Route
-                    path="/tasks"
                     element={
-                      <ModuleWorkspacePage
-                        title="Tâches & équipe"
-                        subtitle="Coordination interne et suivi des actions."
-                      />
-                    }
-                  />
-                  <Route
-                    path="/announcements"
-                    element={
-                      <ModuleWorkspacePage
-                        title="Annonces & congés"
-                        subtitle="Communications du cabinet et fermetures exceptionnelles."
+                      <ProtectedRoute
                         allowedRoles={['DENTIST', 'INFORMATICIENNE', 'RECEPTIONIST']}
                       />
                     }
-                  />
+                  >
+                    <Route path="/announcements" element={<AnnouncementsPage />} />
+                  </Route>
+                  <Route element={<ProtectedRoute allowedRoles={['DENTIST']} />}>
+                    <Route path="/announcements/health-tips" element={<HealthTipsFaqPage />} />
+                  </Route>
                   <Route path="/payments" element={<PaymentsPage />} />
                   <Route path="/cashflow" element={<CashflowPage />} />
                   <Route path="/reports" element={<ReportsPage />} />
