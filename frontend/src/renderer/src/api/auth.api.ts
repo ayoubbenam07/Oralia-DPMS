@@ -1,4 +1,5 @@
 import { apiClient } from './client'
+import { classifyApiError } from '../lib/apiError'
 import type { LoginRequest, LoginResponse, StaffUser } from '../types/auth'
 
 const USE_MOCK_ACCESS_ADAPTER = import.meta.env.VITE_USE_MOCK_ACCESS !== 'false'
@@ -68,7 +69,10 @@ export async function verifyUnlockPassword(
   try {
     await staffLogin({ username, password })
     return true
-  } catch {
-    return false
+  } catch (err) {
+    if (classifyApiError(err).kind === 'auth') {
+      return false
+    }
+    throw err
   }
 }

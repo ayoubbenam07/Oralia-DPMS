@@ -4,6 +4,7 @@ import { CheckCircle2, Printer, Search, Wallet } from 'lucide-react'
 import { Button } from '../../components/Button'
 import { ModuleWorkspacePage } from '../operations/ModuleWorkspacePage'
 import { useAuth } from '../../hooks/useAuth'
+import { formatFrenchApiError } from '../../lib/apiError'
 import {
   createPayment,
   getCancellationRequests,
@@ -201,9 +202,10 @@ export function PaymentsPage(): React.JSX.Element {
           )}
           {cashDeclaration.error && (
             <p role="alert" className="text-sm text-red-text">
-              {cashDeclaration.error instanceof Error
-                ? cashDeclaration.error.message
-                : 'Impossible de transmettre la déclaration.'}
+              {formatFrenchApiError(
+                cashDeclaration.error,
+                'Impossible de transmettre la déclaration.'
+              )}
             </p>
           )}
           <Button
@@ -349,7 +351,7 @@ export function PaymentsPage(): React.JSX.Element {
               </table>
               {archive.isError ? (
                 <div role="alert" className="py-4 text-sm text-red-text">
-                  <p>Impossible de charger les reçus.</p>
+                  <p>{formatFrenchApiError(archive.error, 'Impossible de charger les reçus.')}</p>
                   <Button size="sm" variant="secondary" onClick={() => void archive.refetch()}>
                     Réessayer
                   </Button>
@@ -400,7 +402,12 @@ export function PaymentsPage(): React.JSX.Element {
             <div className="rounded-[24px] bg-card p-6 shadow-soft">
               {vault.isError ? (
                 <div role="alert" className="text-sm text-red-text">
-                  <p>Impossible de charger les données du coffre.</p>
+                  <p>
+                    {formatFrenchApiError(
+                      vault.error,
+                      'Impossible de charger les données du coffre.'
+                    )}
+                  </p>
                   <Button size="sm" variant="secondary" onClick={() => void vault.refetch()}>
                     Réessayer
                   </Button>
@@ -466,7 +473,12 @@ export function PaymentsPage(): React.JSX.Element {
         )}
         {dentistView === 'receivables' && receivables.isError && (
           <div role="alert" className="text-sm text-red-text">
-            <p>Impossible de charger les soldes à recouvrer.</p>
+            <p>
+              {formatFrenchApiError(
+                receivables.error,
+                'Impossible de charger les soldes à recouvrer.'
+              )}
+            </p>
             <Button size="sm" variant="secondary" onClick={() => void receivables.refetch()}>
               Réessayer
             </Button>
@@ -706,9 +718,7 @@ export function PaymentsPage(): React.JSX.Element {
           )}
           {mutation.error && (
             <p role="alert" className="text-sm font-medium text-red-text">
-              {mutation.error instanceof Error
-                ? mutation.error.message
-                : 'Impossible d’enregistrer le versement.'}
+              {formatFrenchApiError(mutation.error, 'Impossible d’enregistrer le versement.')}
             </p>
           )}
           <div className="flex items-center justify-between rounded-2xl border border-border p-4">
@@ -814,9 +824,7 @@ export function PaymentsPage(): React.JSX.Element {
                   </Button>
                   {cancellation.error && (
                     <p role="alert" className="text-xs text-red-text">
-                      {cancellation.error instanceof Error
-                        ? cancellation.error.message
-                        : 'Impossible d’envoyer la demande.'}
+                      {formatFrenchApiError(cancellation.error, 'Impossible d’envoyer la demande.')}
                     </p>
                   )}
                 </div>
@@ -825,7 +833,7 @@ export function PaymentsPage(): React.JSX.Element {
           ))}
           {history.isError && (
             <div role="alert" className="text-sm text-red-text">
-              <p>Impossible de charger l’historique.</p>
+              <p>{formatFrenchApiError(history.error, 'Impossible de charger l’historique.')}</p>
               <Button size="sm" variant="secondary" onClick={() => void history.refetch()}>
                 Réessayer
               </Button>
@@ -839,9 +847,7 @@ export function PaymentsPage(): React.JSX.Element {
               <h3 className="font-bold text-ink">Demandes d’annulation</h3>
               {review.error && (
                 <p role="alert" className="mt-2 text-xs text-red-text">
-                  {review.error instanceof Error
-                    ? review.error.message
-                    : 'Impossible de traiter cette demande.'}
+                  {formatFrenchApiError(review.error, 'Impossible de traiter cette demande.')}
                 </p>
               )}
               {cancellationRequests.data?.length ? (
@@ -891,7 +897,12 @@ export function PaymentsPage(): React.JSX.Element {
                 ))
               ) : cancellationRequests.isError ? (
                 <div role="alert" className="mt-2 text-sm text-red-text">
-                  <p>Impossible de charger les demandes.</p>
+                  <p>
+                    {formatFrenchApiError(
+                      cancellationRequests.error,
+                      'Impossible de charger les demandes.'
+                    )}
+                  </p>
                   <Button
                     size="sm"
                     variant="secondary"
