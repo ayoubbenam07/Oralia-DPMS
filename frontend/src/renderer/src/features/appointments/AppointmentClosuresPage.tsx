@@ -103,11 +103,7 @@ export function AppointmentClosuresPage(): React.JSX.Element {
             </StatusPill>
           )}
           {canPublishClosure && (
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => setNewClosureOpen(true)}
-            >
+            <Button type="button" variant="secondary" onClick={() => setNewClosureOpen(true)}>
               <CalendarPlus className="size-4" />
               Déclarer un congé
             </Button>
@@ -171,8 +167,7 @@ export function AppointmentClosuresPage(): React.JSX.Element {
                                 phone: item.phone,
                                 closureId: activeClosure.id,
                                 closureItemId: item.id,
-                                subtitleHint:
-                                  'Reprogrammation manuelle après appel au patient.'
+                                subtitleHint: 'Reprogrammation manuelle après appel au patient.'
                               })
                             }
                             className="cursor-pointer text-[13px] font-semibold text-ink hover:text-deep hover:underline"
@@ -203,7 +198,11 @@ export function AppointmentClosuresPage(): React.JSX.Element {
       )}
 
       <ModalDialog open={newClosureOpen} onClose={() => setNewClosureOpen(false)}>
-        <form id="d9-closure-form" onSubmit={handleCreateClosure} className="flex flex-col gap-4 p-6">
+        <form
+          id="d9-closure-form"
+          onSubmit={handleCreateClosure}
+          className="flex flex-col gap-4 p-6"
+        >
           <div>
             <h2 className="text-[20px] font-bold leading-[28px] text-ink">
               Déclarer une fermeture exceptionnelle

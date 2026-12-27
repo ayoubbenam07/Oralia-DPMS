@@ -119,8 +119,7 @@ export function AgendaDayPage(): React.JSX.Element {
   // Include the 10:45 free slot on prototype day (25/11/2026) matching D1.png
   const morningRowsWithGap = useMemo(() => {
     const rows: Array<
-      | { kind: 'appointment'; appointment: AgendaAppointment }
-      | { kind: 'free'; time: string }
+      { kind: 'appointment'; appointment: AgendaAppointment } | { kind: 'free'; time: string }
     > = morningAppointments.map((appointment) => ({ kind: 'appointment', appointment }))
 
     if (isPrototypeToday && !morningAppointments.some((a) => a.time === '10:45')) {
@@ -352,10 +351,7 @@ export function AgendaDayPage(): React.JSX.Element {
                       </p>
                     ) : (
                       afternoonAppointments.map((apt) => (
-                        <div
-                          key={apt.id}
-                          className="grid grid-cols-[72px_1fr] items-center gap-2"
-                        >
+                        <div key={apt.id} className="grid grid-cols-[72px_1fr] items-center gap-2">
                           <span className="text-[15px] font-medium text-ink tabular-nums">
                             {apt.time}
                           </span>

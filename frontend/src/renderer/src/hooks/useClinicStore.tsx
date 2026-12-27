@@ -279,24 +279,22 @@ export function ClinicStoreProvider({ children }: { children: ReactNode }): Reac
   const [toastPayload, setToastPayload] = useState<ToastPayload | null>(null)
   const [appointments, setAppointments] = useState<AgendaAppointment[]>(INITIAL_APPOINTMENTS)
   const [selectedAgendaDateIso, setSelectedAgendaDateIso] = useState<string>(CLINIC_TODAY_ISO)
-  const [waitlistRequests, setWaitlistRequests] = useState<WaitlistRequest[]>(
-    INITIAL_WAITLIST_REQUESTS
-  )
+  const [waitlistRequests, setWaitlistRequests] =
+    useState<WaitlistRequest[]>(INITIAL_WAITLIST_REQUESTS)
   const [sessionPlans, setSessionPlans] = useState<TreatmentSessionPlan[]>(INITIAL_SESSION_PLANS)
   const [closures, setClosures] = useState<ClinicClosurePeriod[]>(INITIAL_CLINIC_CLOSURES)
   const [appointmentDrawerContext, setAppointmentDrawerContext] =
     useState<AppointmentDrawerContext | null>(null)
-  const [appointmentConflict, setAppointmentConflict] =
-    useState<AppointmentConflictState | null>({
-      patientName: 'Lina Aït Ali',
-      phone: '0661 38 29 47',
-      dateInput: '26/11/2026',
-      timeInput: '09:30',
-      shift: 'MORNING_4H',
-      planLabel: 'Soins conservateurs · séance 1/3',
-      conflictingPatientName: 'Fatiha Bensalem',
-      isNewPatient: false
-    })
+  const [appointmentConflict, setAppointmentConflict] = useState<AppointmentConflictState | null>({
+    patientName: 'Lina Aït Ali',
+    phone: '0661 38 29 47',
+    dateInput: '26/11/2026',
+    timeInput: '09:30',
+    shift: 'MORNING_4H',
+    planLabel: 'Soins conservateurs · séance 1/3',
+    conflictingPatientName: 'Fatiha Bensalem',
+    isNewPatient: false
+  })
   const [lastClosureCallPatient, setLastClosureCallPatient] = useState<string | null>(null)
 
   const showToast = useCallback((message: string | ToastPayload) => {
@@ -880,9 +878,9 @@ export function ClinicStoreProvider({ children }: { children: ReactNode }): Reac
             ? {
                 ...apt,
                 status,
-                confirmedBy: status === 'CONFIRMED' ? (actorName ?? apt.confirmedBy) : apt.confirmedBy,
-                confirmedAtLabel:
-                  status === 'CONFIRMED' ? nowLabel : apt.confirmedAtLabel
+                confirmedBy:
+                  status === 'CONFIRMED' ? (actorName ?? apt.confirmedBy) : apt.confirmedBy,
+                confirmedAtLabel: status === 'CONFIRMED' ? nowLabel : apt.confirmedAtLabel
               }
             : apt
         )
@@ -958,9 +956,7 @@ export function ClinicStoreProvider({ children }: { children: ReactNode }): Reac
         )
       )
       if (target) {
-        showToast(
-          `Appel consigné pour ${target.patientName}${actorName ? ` · ${actorName}` : ''}.`
-        )
+        showToast(`Appel consigné pour ${target.patientName}${actorName ? ` · ${actorName}` : ''}.`)
       }
     },
     [showToast, waitlistRequests]

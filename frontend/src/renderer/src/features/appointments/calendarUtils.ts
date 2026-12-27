@@ -4,15 +4,7 @@ export const CLINIC_TODAY_ISO = '2026-11-25'
 
 export const ALGERIAN_WEEK_SHORT_DAYS = ['Sam.', 'Dim.', 'Lun.', 'Mar.', 'Mer.', 'Jeu.', 'Ven.']
 
-const FRENCH_WEEKDAYS = [
-  'Dimanche',
-  'Lundi',
-  'Mardi',
-  'Mercredi',
-  'Jeudi',
-  'Vendredi',
-  'Samedi'
-]
+const FRENCH_WEEKDAYS = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi']
 
 const FRENCH_MONTHS = [
   'janvier',

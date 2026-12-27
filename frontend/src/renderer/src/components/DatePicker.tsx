@@ -104,7 +104,10 @@ export function DatePicker({
   }
 
   return (
-    <div ref={containerRef} className={['relative flex flex-col gap-1.5', className].filter(Boolean).join(' ')}>
+    <div
+      ref={containerRef}
+      className={['relative flex flex-col gap-1.5', className].filter(Boolean).join(' ')}
+    >
       {label && (
         <label htmlFor={fieldId} className="text-[15px] font-semibold leading-[22px] text-ink">
           {label}

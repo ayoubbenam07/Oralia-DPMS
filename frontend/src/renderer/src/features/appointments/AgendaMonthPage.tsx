@@ -87,12 +87,7 @@ export function AgendaMonthPage(): React.JSX.Element {
         <div className="mt-2 grid grid-cols-7 gap-3">
           {gridCells.map((cell, idx) => {
             if (!cell.iso || cell.dayNumber === null) {
-              return (
-                <div
-                  key={`empty-${idx}`}
-                  className="min-h-[68px] rounded-[12px] bg-app/60"
-                />
-              )
+              return <div key={`empty-${idx}`} className="min-h-[68px] rounded-[12px] bg-app/60" />
             }
 
             const closure = findClosureForIso(cell.iso, closures)

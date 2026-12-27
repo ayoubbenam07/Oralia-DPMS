@@ -30,8 +30,7 @@ export function AppointmentPlansPage(): React.JSX.Element {
   const { sessionPlans, openAppointmentDrawer } = useClinicStore()
   const navigate = useNavigate()
 
-  const activePlan =
-    sessionPlans.find((p) => p.id === planId) ?? sessionPlans[0]
+  const activePlan = sessionPlans.find((p) => p.id === planId) ?? sessionPlans[0]
 
   const readOnlyAssistant = persona.role === 'ASSISTANT' && isAssistantReadOnly()
   const canScheduleNext = persona.role !== 'ASSISTANT' && !readOnlyAssistant

@@ -164,12 +164,7 @@ export type ActiveModal = 'suspended-treatment' | null
 export type AppointmentShift = 'MORNING_4H' | 'AFTERNOON_3H'
 
 export type AppointmentStatus =
-  | 'BOOKED'
-  | 'CONFIRMED'
-  | 'ARRIVED'
-  | 'COMPLETED'
-  | 'CANCELLED'
-  | 'NO_SHOW'
+  'BOOKED' | 'CONFIRMED' | 'ARRIVED' | 'COMPLETED' | 'CANCELLED' | 'NO_SHOW'
 
 export type CancellationReason = 'PATIENT' | 'CLINIC' | 'OTHER'
 

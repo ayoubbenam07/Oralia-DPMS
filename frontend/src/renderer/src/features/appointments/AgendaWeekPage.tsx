@@ -45,10 +45,7 @@ export function AgendaWeekPage(): React.JSX.Element {
     useClinicStore()
   const navigate = useNavigate()
 
-  const weekDays = useMemo(
-    () => getClinicWeekDays(selectedAgendaDateIso),
-    [selectedAgendaDateIso]
-  )
+  const weekDays = useMemo(() => getClinicWeekDays(selectedAgendaDateIso), [selectedAgendaDateIso])
 
   const weekSubtitle = formatWeekRangeFr(selectedAgendaDateIso)
 
@@ -185,8 +182,7 @@ export function AgendaWeekPage(): React.JSX.Element {
                       </button>
                     ) : (
                       WEEK_TIME_SLOTS.map((slot) => {
-                        const slotItems =
-                          appointmentsByDayAndSlot.get(`${day.iso}__${slot}`) ?? []
+                        const slotItems = appointmentsByDayAndSlot.get(`${day.iso}__${slot}`) ?? []
                         return (
                           <div
                             key={`${day.iso}-${slot}`}

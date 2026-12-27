@@ -43,11 +43,7 @@ export function AgendaHeader({
 
         <div className="flex flex-wrap items-center gap-3">
           {canBook ? (
-            <Button
-              type="button"
-              onClick={() => openAppointmentDrawer()}
-              className="min-w-[164px]"
-            >
+            <Button type="button" onClick={() => openAppointmentDrawer()} className="min-w-[164px]">
               Fixer un RDV
             </Button>
           ) : (

@@ -19,12 +19,7 @@ const STATUS_STEPS: Array<{ status: AppointmentStatus; label: string }> = [
 export function AppointmentDetailPage(): React.JSX.Element {
   const { id } = useParams<{ id: string }>()
   const { persona } = useAuth()
-  const {
-    appointments,
-    checkInAppointment,
-    updateAppointmentStatus,
-    showToast
-  } = useClinicStore()
+  const { appointments, checkInAppointment, updateAppointmentStatus, showToast } = useClinicStore()
   const navigate = useNavigate()
   const statusMutation = useUpdateAppointmentStatusMutation()
 

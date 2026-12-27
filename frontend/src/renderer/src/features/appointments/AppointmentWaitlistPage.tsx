@@ -10,12 +10,8 @@ import { isAssistantReadOnly } from '../../lib/permissions'
 
 export function AppointmentWaitlistPage(): React.JSX.Element {
   const { persona } = useAuth()
-  const {
-    waitlistRequests,
-    recordWaitlistContact,
-    addWaitlistRequest,
-    openAppointmentDrawer
-  } = useClinicStore()
+  const { waitlistRequests, recordWaitlistContact, addWaitlistRequest, openAppointmentDrawer } =
+    useClinicStore()
   const navigate = useNavigate()
 
   const [addOpen, setAddOpen] = useState(false)
@@ -76,9 +72,7 @@ export function AppointmentWaitlistPage(): React.JSX.Element {
         <h2 className="text-[20px] font-bold leading-[28px] text-ink">Demandes en attente</h2>
 
         {waitlistRequests.length === 0 ? (
-          <p className="mt-4 text-[14px] text-muted">
-            Aucune demande en attente pour le moment.
-          </p>
+          <p className="mt-4 text-[14px] text-muted">Aucune demande en attente pour le moment.</p>
         ) : (
           <div className="mt-4 overflow-x-auto">
             <table className="w-full text-left">
