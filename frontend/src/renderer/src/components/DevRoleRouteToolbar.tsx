@@ -27,9 +27,14 @@ function DevRoleRouteToolbarInner(): React.JSX.Element {
   const { persona, switchDevRole, lockSession, unlockSession, logout, enterDevBypass } = useAuth()
   const {
     openSearch,
+    openNotifications,
+    openShortcuts,
     openDrawer,
+    openAppointmentDrawer,
     openModal,
     setOffline,
+    setStatusBarIssue,
+    openSystemIncident,
     loadNadiaInChair,
     loadRachidInChair,
     resetDemoState
@@ -132,7 +137,7 @@ function DevRoleRouteToolbarInner(): React.JSX.Element {
     },
     {
       code: 'C1b',
-      label: 'Libre',
+      label: 'Fauteuil libre',
       active: location.pathname === '/queue/c1b',
       action: () => {
         enterDevBypass()
@@ -140,12 +145,30 @@ function DevRoleRouteToolbarInner(): React.JSX.Element {
       }
     },
     {
-      code: 'C1off',
-      label: 'Hors ligne',
-      active: location.pathname === '/queue/offline',
+      code: 'C1vide',
+      label: 'File vide',
+      active: location.pathname === '/queue/empty',
       action: () => {
         enterDevBypass()
-        navigate('/queue/offline')
+        navigate('/queue/empty')
+      }
+    },
+    {
+      code: 'C1load',
+      label: 'Chargement',
+      active: location.pathname === '/queue/loading',
+      action: () => {
+        enterDevBypass()
+        navigate('/queue/loading')
+      }
+    },
+    {
+      code: 'C1err',
+      label: 'Erreur file',
+      active: location.pathname === '/queue/error',
+      action: () => {
+        enterDevBypass()
+        navigate('/queue/error')
       }
     },
     {
@@ -192,6 +215,15 @@ function DevRoleRouteToolbarInner(): React.JSX.Element {
     },
     {
       code: 'C5',
+      label: 'Hors ligne',
+      active: location.pathname === '/queue/c5' || location.pathname === '/queue/offline',
+      action: () => {
+        enterDevBypass()
+        navigate('/queue/c5')
+      }
+    },
+    {
+      code: 'C5rap',
       label: 'Rappeler',
       action: () => {
         enterDevBypass()
@@ -243,11 +275,109 @@ function DevRoleRouteToolbarInner(): React.JSX.Element {
       }
     },
     {
+      code: 'D1',
+      label: 'Agenda jour',
+      active: location.pathname === '/agenda',
+      action: () => {
+        enterDevBypass()
+        navigate('/agenda')
+      }
+    },
+    {
+      code: 'D2',
+      label: 'Semaine',
+      active: location.pathname === '/agenda/week',
+      action: () => {
+        enterDevBypass()
+        navigate('/agenda/week')
+      }
+    },
+    {
+      code: 'D3',
+      label: 'Mois',
+      active: location.pathname === '/agenda/month',
+      action: () => {
+        enterDevBypass()
+        navigate('/agenda/month')
+      }
+    },
+    {
       code: 'D4',
       label: 'Fixer RDV',
       action: () => {
         enterDevBypass()
-        openDrawer('new-appointment')
+        openAppointmentDrawer()
+      }
+    },
+    {
+      code: 'D4b',
+      label: 'Créneau pris',
+      active: location.pathname === '/agenda/d4b',
+      action: () => {
+        enterDevBypass()
+        navigate('/agenda/d4b')
+      }
+    },
+    {
+      code: 'D4c',
+      label: 'Saisie ex.',
+      action: () => {
+        enterDevBypass()
+        openAppointmentDrawer({
+          patientName: 'Lina Aït Ali',
+          phone: '0661 38 29 47',
+          planLabel: 'Soins conservateurs · séance 1/3',
+          prefillDate: '26/11/2026',
+          prefillTime: '14:45',
+          subtitleHint: 'Exemple de saisie manuelle, sur indication du dentiste.'
+        })
+      }
+    },
+    {
+      code: 'D5',
+      label: 'Fiche RDV',
+      active:
+        location.pathname.startsWith('/agenda/appointment/') &&
+        !location.pathname.endsWith('/cancel'),
+      action: () => {
+        enterDevBypass()
+        navigate('/agenda/appointment/apt-jeu26-hocine')
+      }
+    },
+    {
+      code: 'D6',
+      label: 'Annuler RDV',
+      active: location.pathname.endsWith('/cancel'),
+      action: () => {
+        enterDevBypass()
+        navigate('/agenda/appointment/apt-jeu26-hocine/cancel')
+      }
+    },
+    {
+      code: 'D7',
+      label: 'Liste att. RDV',
+      active: location.pathname === '/agenda/waitlist',
+      action: () => {
+        enterDevBypass()
+        navigate('/agenda/waitlist')
+      }
+    },
+    {
+      code: 'D8',
+      label: 'Plan séances',
+      active: location.pathname.startsWith('/agenda/plans'),
+      action: () => {
+        enterDevBypass()
+        navigate('/agenda/plans')
+      }
+    },
+    {
+      code: 'D9',
+      label: 'Fermeture',
+      active: location.pathname === '/agenda/closures',
+      action: () => {
+        enterDevBypass()
+        navigate('/agenda/closures')
       }
     },
     {
@@ -256,6 +386,85 @@ function DevRoleRouteToolbarInner(): React.JSX.Element {
       action: () => {
         enterDevBypass()
         openSearch()
+      }
+    },
+    {
+      code: 'N2e',
+      label: 'Échec enr.',
+      action: () => {
+        enterDevBypass()
+        setStatusBarIssue('save-error')
+        openSystemIncident('save-error')
+      }
+    },
+    {
+      code: 'N2s',
+      label: 'Sauv. ret.',
+      action: () => {
+        enterDevBypass()
+        setStatusBarIssue('backup-late')
+        openSystemIncident('backup-late')
+      }
+    },
+    {
+      code: 'Notif',
+      label: 'Cloche',
+      action: () => {
+        enterDevBypass()
+        openNotifications()
+      }
+    },
+    {
+      code: '?',
+      label: 'Raccourcis',
+      action: () => {
+        enterDevBypass()
+        openShortcuts()
+      }
+    },
+    {
+      code: 'M4',
+      label: 'Utilisat.',
+      active: location.pathname === '/settings/users',
+      action: () => {
+        enterDevBypass('DENTIST')
+        navigate('/settings/users')
+      }
+    },
+    {
+      code: 'M5',
+      label: 'Droits',
+      active: location.pathname === '/settings/permissions',
+      action: () => {
+        enterDevBypass('DENTIST')
+        navigate('/settings/permissions')
+      }
+    },
+    {
+      code: 'M11',
+      label: 'Apparence',
+      active: location.pathname === '/settings/appearance',
+      action: () => {
+        enterDevBypass('DENTIST')
+        navigate('/settings/appearance')
+      }
+    },
+    {
+      code: 'M12',
+      label: 'Sécurité',
+      active: location.pathname === '/settings/security',
+      action: () => {
+        enterDevBypass('DENTIST')
+        navigate('/settings/security')
+      }
+    },
+    {
+      code: 'M13',
+      label: 'Aide',
+      active: location.pathname === '/help',
+      action: () => {
+        enterDevBypass()
+        navigate('/help')
       }
     },
     {
@@ -276,6 +485,59 @@ function DevRoleRouteToolbarInner(): React.JSX.Element {
         unlockSession()
         logout()
         navigate('/login')
+      }
+    },
+    {
+      code: 'A2',
+      label: 'Mdp oublié',
+      active: location.pathname === '/forgot-password',
+      action: () => navigate('/forgot-password')
+    },
+    {
+      code: 'A3',
+      label: '1ère conn.',
+      active: location.pathname === '/first-login',
+      action: () => navigate('/first-login')
+    },
+    {
+      code: 'A5',
+      label: 'Expirée',
+      active: location.pathname === '/session-expired',
+      action: () => navigate('/session-expired')
+    },
+    {
+      code: 'A6',
+      label: 'Reprise OK',
+      active: location.pathname === '/recovery',
+      action: () => {
+        enterDevBypass()
+        navigate('/recovery', { state: { mode: 'verified' } })
+      }
+    },
+    {
+      code: 'A6b',
+      label: 'Saisie inc.',
+      action: () => {
+        enterDevBypass()
+        navigate('/recovery', { state: { mode: 'incomplete' } })
+      }
+    },
+    {
+      code: 'A7',
+      label: 'Visite',
+      active: location.pathname === '/welcome',
+      action: () => {
+        enterDevBypass()
+        navigate('/welcome')
+      }
+    },
+    {
+      code: 'A8',
+      label: 'MàJ',
+      active: location.pathname === '/maintenance',
+      action: () => {
+        enterDevBypass()
+        navigate('/maintenance')
       }
     }
   ]

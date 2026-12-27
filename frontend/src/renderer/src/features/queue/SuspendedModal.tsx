@@ -2,11 +2,15 @@ import { useNavigate } from 'react-router-dom'
 import { AlertCircle } from 'lucide-react'
 import { Button } from '../../components/Button'
 import { ModalDialog } from '../../components/ModalDialog'
+import { useAuth } from '../../hooks/useAuth'
 import { useClinicStore } from '../../hooks/useClinicStore'
 
 export function SuspendedModal(): React.JSX.Element {
+  const { persona } = useAuth()
   const { activeModal, closeModal } = useClinicStore()
   const navigate = useNavigate()
+
+  const isDentist = persona.role === 'DENTIST'
 
   return (
     <ModalDialog
@@ -41,7 +45,7 @@ export function SuspendedModal(): React.JSX.Element {
               navigate('/queue/c4a')
             }}
           >
-            Vérifier le dossier
+            {isDentist ? 'Vérifier le dossier' : 'Consulter la fiche'}
           </Button>
           <Button type="button" onClick={closeModal} className="min-w-[144px]">
             Compris

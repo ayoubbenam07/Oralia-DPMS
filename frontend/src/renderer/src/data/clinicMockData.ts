@@ -1,15 +1,21 @@
 import type {
+  AgendaAppointment,
   CabinetReminderItem,
   ChairsideSession,
+  ClinicClosurePeriod,
   DevPersona,
   IncompleteDossier,
   MedicalAlertItem,
   NewDossierToday,
   PatientRecord,
   QueuePatient,
+  QueueTimelineEntry,
   SearchResultItem,
   StockAlertItem,
-  TomorrowReminder
+  TodayAppointmentOption,
+  TomorrowReminder,
+  TreatmentSessionPlan,
+  WaitlistRequest
 } from '../types/clinic'
 import type { StaffRole } from '../types/auth'
 
@@ -445,23 +451,74 @@ export const KARIM_BENALI_RECORD: PatientRecord = {
   nextVisitDate: 'Non fixée'
 }
 
-export const QUEUE_TIMELINE_TODAY = [
+export const TODAY_APPOINTMENT_OPTIONS: TodayAppointmentOption[] = [
+  {
+    id: 'apt-nadia',
+    patientName: 'Nadia Mansouri',
+    phone: '0661 98 76 54',
+    reason: 'Consultation',
+    scheduledTime: '10:15',
+    isNewPatient: true
+  },
+  {
+    id: 'apt-lina',
+    patientName: 'Lina Boudiaf',
+    phone: '0551 44 19 82',
+    reason: 'Soins conservateurs',
+    scheduledTime: '10:30',
+    isNewPatient: false
+  },
+  {
+    id: 'apt-sofia',
+    patientName: 'Sofia Amrani',
+    phone: '0770 88 12 45',
+    reason: 'Contrôle · séance 3/4',
+    scheduledTime: '11:00',
+    isNewPatient: false
+  },
+  {
+    id: 'apt-karim',
+    patientName: 'Karim Benali',
+    phone: '0555 12 34 56',
+    reason: 'Suivi implantologie',
+    scheduledTime: '11:30',
+    isNewPatient: false
+  }
+]
+
+export const QUEUE_TIMELINE_TODAY: QueueTimelineEntry[] = [
   {
     id: 'tl-1',
     patientName: 'Yacine Boudiaf',
     arrivedAt: '09:10',
     inChairAt: '09:27',
-    exitedAt: '09:45'
+    exitedAt: '09:45',
+    status: 'COMPLETED'
   },
   {
     id: 'tl-2',
     patientName: 'Sofia Aït Ali',
     arrivedAt: '09:35',
     inChairAt: '09:53',
-    exitedAt: '10:11'
+    exitedAt: '10:11',
+    status: 'COMPLETED'
   },
-  { id: 'tl-3', patientName: 'Rachid Kaci', arrivedAt: '10:12', inChairAt: '10:30', exitedAt: '—' },
-  { id: 'tl-4', patientName: 'Nadia Mansouri', arrivedAt: '10:30', inChairAt: '—', exitedAt: '—' }
+  {
+    id: 'tl-3',
+    patientName: 'Rachid Kaci',
+    arrivedAt: '10:12',
+    inChairAt: '10:30',
+    exitedAt: '—',
+    status: 'IN_CHAIR'
+  },
+  {
+    id: 'tl-4',
+    patientName: 'Nadia Mansouri',
+    arrivedAt: '10:30',
+    inChairAt: '—',
+    exitedAt: '—',
+    status: 'WAITING'
+  }
 ]
 
 export const GLOBAL_SEARCH_ITEMS: SearchResultItem[] = [
@@ -511,4 +568,379 @@ export const NOTE_TEMPLATES = [
   'Contrôle occlusal et reprise du composite.',
   'Anesthésie locale réalisée, préparation cavitaire et obturation provisoire.',
   'Bilan initial complet : radiographie panoramique et plan de soins proposé.'
+]
+
+export const AGENDA_PATIENT_OPTIONS: Array<{
+  id: string
+  fullName: string
+  phone: string
+  isNewPatient: boolean
+  defaultPlan?: string
+}> = [
+  {
+    id: 'p-lina-ait',
+    fullName: 'Lina Aït Ali',
+    phone: '0661 38 29 47',
+    isNewPatient: false,
+    defaultPlan: 'Soins conservateurs · séance 1/3'
+  },
+  {
+    id: 'p-sofia-amrani',
+    fullName: 'Sofia Amrani',
+    phone: '0770 88 12 45',
+    isNewPatient: false,
+    defaultPlan: 'Contrôle · séance 4/4'
+  },
+  {
+    id: 'p-hocine',
+    fullName: 'Hocine Meziani',
+    phone: '0552 10 44 12',
+    isNewPatient: true,
+    defaultPlan: 'Consultation · Nouveau patient'
+  },
+  {
+    id: 'p-rachid',
+    fullName: 'Rachid Kaci',
+    phone: '0551 18 90 22',
+    isNewPatient: false,
+    defaultPlan: 'Soins conservateurs · séance 3/3'
+  },
+  {
+    id: 'q-nadia',
+    fullName: 'Nadia Mansouri',
+    phone: '0661 98 76 54',
+    isNewPatient: true,
+    defaultPlan: 'Consultation'
+  },
+  {
+    id: 'p-yacine',
+    fullName: 'Yacine Boudiaf',
+    phone: '0551 77 45 10',
+    isNewPatient: false,
+    defaultPlan: 'Soins conservateurs'
+  },
+  {
+    id: 'p-amina',
+    fullName: 'Amina Hamdi',
+    phone: '0550 23 61 14',
+    isNewPatient: false,
+    defaultPlan: 'Contrôle'
+  },
+  {
+    id: 'p-mehdi',
+    fullName: 'Mehdi Aït Ali',
+    phone: '0662 11 90 33',
+    isNewPatient: false,
+    defaultPlan: 'Prothèse fixe'
+  }
+]
+
+export const INITIAL_APPOINTMENTS: AgendaAppointment[] = [
+  {
+    id: 'apt-sam21-amine',
+    patientName: 'Amine Rahmani',
+    phone: '0553 41 20 88',
+    reason: 'Contrôle',
+    dateIso: '2026-11-21',
+    time: '09:30',
+    shift: 'MORNING_4H',
+    status: 'COMPLETED',
+    isNewPatient: false
+  },
+  {
+    id: 'apt-lun23-samir',
+    patientName: 'Samir Kaci',
+    phone: '0554 66 19 04',
+    reason: 'Soins conservateurs',
+    dateIso: '2026-11-23',
+    time: '08:00',
+    shift: 'MORNING_4H',
+    status: 'COMPLETED',
+    isNewPatient: false
+  },
+  {
+    id: 'apt-mar24-amina',
+    patientName: 'Amina Hamdi',
+    phone: '0550 23 61 14',
+    reason: 'Contrôle',
+    dateIso: '2026-11-24',
+    time: '13:00',
+    shift: 'AFTERNOON_3H',
+    status: 'COMPLETED',
+    isNewPatient: false
+  },
+  {
+    id: 'apt-mer25-rachid',
+    patientId: 'p-rachid',
+    patientName: 'Rachid Kaci',
+    phone: '0551 18 90 22',
+    reason: 'Soins conservateurs',
+    dateIso: '2026-11-25',
+    time: '10:00',
+    shift: 'MORNING_4H',
+    status: 'ARRIVED',
+    isNewPatient: false,
+    medicalAlert: 'Anamnèse · Hypertension',
+    planLabel: 'Soins conservateurs · séance 2/3'
+  },
+  {
+    id: 'apt-mer25-nadia',
+    patientId: 'q-nadia',
+    patientName: 'Nadia Mansouri',
+    phone: '0661 98 76 54',
+    reason: 'Consultation',
+    dateIso: '2026-11-25',
+    time: '10:15',
+    shift: 'MORNING_4H',
+    status: 'ARRIVED',
+    isNewPatient: true
+  },
+  {
+    id: 'apt-mer25-lina',
+    patientId: 'q-lina',
+    patientName: 'Lina Boudiaf',
+    phone: '0551 44 19 82',
+    reason: 'Soins conservateurs',
+    dateIso: '2026-11-25',
+    time: '10:30',
+    shift: 'MORNING_4H',
+    status: 'ARRIVED',
+    isNewPatient: false
+  },
+  {
+    id: 'apt-mer25-sofia',
+    patientId: 'q-sofia',
+    patientName: 'Sofia Amrani',
+    phone: '0770 88 12 45',
+    reason: 'Contrôle',
+    dateIso: '2026-11-25',
+    time: '11:00',
+    shift: 'MORNING_4H',
+    status: 'ARRIVED',
+    isNewPatient: false,
+    planId: 'plan-sofia',
+    planLabel: 'Contrôle · séance 3/4'
+  },
+  {
+    id: 'apt-mer25-mehdi',
+    patientId: 'q-mehdi',
+    patientName: 'Mehdi Aït Ali',
+    phone: '0662 11 90 33',
+    reason: 'Prothèse fixe',
+    dateIso: '2026-11-25',
+    time: '11:15',
+    shift: 'MORNING_4H',
+    status: 'CONFIRMED',
+    isNewPatient: false,
+    confirmedBy: 'Yasmine Haddad',
+    confirmedAtLabel: '24/11/2026 à 16:40'
+  },
+  {
+    id: 'apt-mer25-samir',
+    patientId: 'q-samir',
+    patientName: 'Samir Mekki',
+    phone: '0554 76 30 09',
+    reason: 'Prothèse fixe',
+    dateIso: '2026-11-25',
+    time: '13:30',
+    shift: 'AFTERNOON_3H',
+    status: 'CONFIRMED',
+    isNewPatient: false,
+    confirmedBy: 'Yasmine Haddad',
+    confirmedAtLabel: '24/11/2026 à 17:05'
+  },
+  {
+    id: 'apt-jeu26-hocine',
+    patientName: 'Hocine Meziani',
+    phone: '0552 10 44 12',
+    reason: 'Consultation · Nouveau patient',
+    dateIso: '2026-11-26',
+    time: '08:30',
+    shift: 'MORNING_4H',
+    status: 'CONFIRMED',
+    isNewPatient: true,
+    confirmedBy: 'Yasmine Haddad',
+    confirmedAtLabel: '25/11/2026 à 09:18'
+  },
+  {
+    id: 'apt-jeu26-fatiha',
+    patientName: 'Fatiha Bensalem',
+    phone: '0661 28 33 70',
+    reason: 'Soins conservateurs',
+    dateIso: '2026-11-26',
+    time: '09:30',
+    shift: 'MORNING_4H',
+    status: 'CONFIRMED',
+    isNewPatient: false,
+    confirmedBy: 'Yasmine Haddad',
+    confirmedAtLabel: '25/11/2026 à 09:24'
+  },
+  {
+    id: 'apt-jeu26-karim',
+    patientName: 'Karim Zerrouki',
+    phone: '0771 54 09 18',
+    reason: 'Contrôle',
+    dateIso: '2026-11-26',
+    time: '11:00',
+    shift: 'MORNING_4H',
+    status: 'BOOKED',
+    isNewPatient: false
+  }
+]
+
+export const INITIAL_WAITLIST_REQUESTS: WaitlistRequest[] = [
+  {
+    id: 'wl-1',
+    patientName: 'Lina Aït Ali',
+    phone: '0661 38 29 47',
+    requestLabel: 'Un rendez-vous plus tôt',
+    lastContactDate: '20/11/2026'
+  },
+  {
+    id: 'wl-2',
+    patientName: 'Yacine Boudiaf',
+    phone: '0551 77 45 10',
+    requestLabel: 'Disponibilité le matin',
+    lastContactDate: '21/11/2026'
+  },
+  {
+    id: 'wl-3',
+    patientName: 'Amina Hamdi',
+    phone: '0550 23 61 14',
+    requestLabel: 'Disponibilité l’après-midi',
+    lastContactDate: '22/11/2026'
+  }
+]
+
+export const INITIAL_SESSION_PLANS: TreatmentSessionPlan[] = [
+  {
+    id: 'plan-sofia',
+    patientName: 'Sofia Amrani',
+    phone: '0770 88 12 45',
+    treatmentTitle: 'Contrôle',
+    totalSessions: 4,
+    sessions: [
+      {
+        id: 'ps-1',
+        sessionNumber: 1,
+        label: 'Séance 1',
+        dateDisplay: '28/10/2026',
+        status: 'COMPLETED'
+      },
+      {
+        id: 'ps-2',
+        sessionNumber: 2,
+        label: 'Séance 2',
+        dateDisplay: '12/11/2026',
+        status: 'COMPLETED'
+      },
+      {
+        id: 'ps-3',
+        sessionNumber: 3,
+        label: 'Séance 3',
+        dateDisplay: '25/11/2026',
+        status: 'ARRIVED',
+        appointmentId: 'apt-mer25-sofia'
+      },
+      {
+        id: 'ps-4',
+        sessionNumber: 4,
+        label: 'Séance 4',
+        dateDisplay: 'À saisir manuellement',
+        status: 'PENDING_MANUAL'
+      }
+    ]
+  },
+  {
+    id: 'plan-lina',
+    patientName: 'Lina Aït Ali',
+    phone: '0661 38 29 47',
+    treatmentTitle: 'Soins conservateurs',
+    totalSessions: 3,
+    sessions: [
+      {
+        id: 'pl-1',
+        sessionNumber: 1,
+        label: 'Séance 1',
+        dateDisplay: 'À saisir manuellement',
+        status: 'PENDING_MANUAL'
+      },
+      {
+        id: 'pl-2',
+        sessionNumber: 2,
+        label: 'Séance 2',
+        dateDisplay: 'À saisir manuellement',
+        status: 'PENDING_MANUAL'
+      },
+      {
+        id: 'pl-3',
+        sessionNumber: 3,
+        label: 'Séance 3',
+        dateDisplay: 'À saisir manuellement',
+        status: 'PENDING_MANUAL'
+      }
+    ]
+  }
+]
+
+export const INITIAL_CLINIC_CLOSURES: ClinicClosurePeriod[] = [
+  {
+    id: 'closure-nov-dec-2026',
+    title: 'Congé annuel du cabinet',
+    startDateIso: '2026-11-30',
+    endDateIso: '2026-12-03',
+    startDisplay: '30/11',
+    endDisplay: '03/12/2026',
+    reopenDisplay: 'Reprise le samedi 05/12 à 08:00',
+    items: [
+      {
+        id: 'cl-1',
+        patientName: 'Yacine Boudiaf',
+        phone: '0551 77 45 10',
+        initialDateDisplay: '30/11/2026',
+        initialDateIso: '2026-11-30',
+        notified: false
+      },
+      {
+        id: 'cl-2',
+        patientName: 'Sofia Aït Ali',
+        phone: '0770 88 12 45',
+        initialDateDisplay: '30/11/2026',
+        initialDateIso: '2026-11-30',
+        notified: false
+      },
+      {
+        id: 'cl-3',
+        patientName: 'Amine Rahmani',
+        phone: '0553 41 20 88',
+        initialDateDisplay: '01/12/2026',
+        initialDateIso: '2026-12-01',
+        notified: false
+      },
+      {
+        id: 'cl-4',
+        patientName: 'Samir Kaci',
+        phone: '0554 66 19 04',
+        initialDateDisplay: '01/12/2026',
+        initialDateIso: '2026-12-01',
+        notified: false
+      },
+      {
+        id: 'cl-5',
+        patientName: 'Lina Aït Ali',
+        phone: '0661 38 29 47',
+        initialDateDisplay: '02/12/2026',
+        initialDateIso: '2026-12-02',
+        notified: false
+      },
+      {
+        id: 'cl-6',
+        patientName: 'Mehdi Aït Ali',
+        phone: '0662 11 90 33',
+        initialDateDisplay: '03/12/2026',
+        initialDateIso: '2026-12-03',
+        notified: false
+      }
+    ]
+  }
 ]

@@ -511,10 +511,11 @@ Receptionist triggers instant push callback to return to waiting room.
 ## 9. Payments & Financial Vault (`/payments`)
 
 ### 9.1 Record Cash Instalment & Coded Notes
-Supports shorthand codes (`V1` = 1,000 DA, `V5` = 5,000 DA). Atomically increments `totalPaidDA` and decrements `remainingBalanceDA`.
+Supports shorthand codes (`V1` = 1,000 DA, `V5` = 5,000 DA). Accepts an optional `Idempotency-Key` header. The transaction rejects amounts above the current remaining balance, permits cash only, and stores an immutable receipt snapshot.
 
 - **URL:** `POST /payments`
-- **Auth:** `RECEPTIONIST`, `DENTIST`, `INFORMATICIENNE`
+- **Auth:** `RECEPTIONIST`, `DENTIST`
+- **Response:** payment, receipt, and updated plan balance.
 - **Request Body Example with Coded Note:**
   ```json
   {
@@ -537,9 +538,19 @@ Supports shorthand codes (`V1` = 1,000 DA, `V5` = 5,000 DA). Atomically incremen
 
 ---
 
-### 9.2 Patient Payment History
+### 9.2 Receipt Snapshot
+- **URL:** `GET /payments/:paymentId/receipt`
+- **Auth:** `RECEPTIONIST`, `DENTIST`
+- Reprints return the stored receipt number and snapshot created when the payment was posted.
+
+### 9.3 Cancellation Request and Review
+- **URL:** `POST /payments/:paymentId/cancellation-requests` (`RECEPTIONIST`, reason required)
+- **URL:** `PATCH /payments/cancellation-requests/:requestId` (`DENTIST`, status `APPROVED` or `REJECTED`, review reason required)
+- Approval records a separate negative counter-payment and restores the plan balance. The original payment remains unchanged.
+
+### 9.4 Patient Payment History
 - **URL:** `GET /payments/patient/:patientId`
-- **Auth:** `RECEPTIONIST`, `DENTIST`, `INFORMATICIENNE`
+- **Auth:** `RECEPTIONIST`, `DENTIST`
 - **Response (200 OK):**
   ```json
   {
@@ -554,7 +565,7 @@ Supports shorthand codes (`V1` = 1,000 DA, `V5` = 5,000 DA). Atomically incremen
 
 ---
 
-### 9.3 🔒 Dentist-Only Financial Vault (Strict C1 RBAC)
+### 9.5 🔒 Dentist-Only Financial Vault (Strict C1 RBAC)
 Restricted exclusively to `DENTIST`. All nurses and receptionists receive `403 Forbidden`.
 
 - **URL:** `GET /payments/totals?period=daily`
@@ -580,6 +591,20 @@ Restricted exclusively to `DENTIST`. All nurses and receptionists receive `403 F
   ```
 
 ---
+
+- `GET /payments/vault` — Dentist only; current-day net collections, clinic receivables total, and month-by-month current-year ledger trend.
+- `GET /payments/receivables` — Dentist only; current outstanding plan balances grouped into the approved 0–30, 31–60, 61–90, and over-90-day bands. Age uses the treatment-plan start date.
+
+## G7–G8. Cash Close and Expenses (`/cashflow`)
+
+- `POST /cashflow/count` — Receptionist only; body `{ "sessionDate": "YYYY-MM-DD", "countedAmountDA": 45000 }`. Returns only an acknowledgement and timestamp.
+- `GET /cashflow/close?sessionDate=YYYY-MM-DD` — Dentist only; returns expected, counted, variance, and status. Expected cash is opening float + cash payments − non-voided expenses for the clinic day.
+- `POST /cashflow/close` — Dentist only; closes the declared date and stores expected amount, variance, reviewer, and close time.
+- `GET /cashflow/expenses?month=YYYY-MM` — Dentist only; returns period total, category totals, and recent expense rows.
+- `POST /cashflow/expenses` — Dentist only; requires positive integer DA amount, category, description, and occurrence date. Payee is optional.
+- `DELETE /cashflow/expenses/:id` — Dentist only; voids an expense with actor/time audit fields. Expenses linked to a closed cash session cannot be voided.
+- `GET /cashflow/profitability?month=YYYY-MM` — Dentist only; returns payment collections net of counter-payments, expense totals, and their difference for the same month.
+- `GET /cashflow/acts` — Dentist only; returns active versioned clinic-act reference rows. The route does not mutate the catalogue.
 
 ## 10. Prescriptions / Ordonnances (`/prescriptions`)
 
@@ -787,5 +812,32 @@ Content-Type: application/json
   }
   ```
 - **Security:** If `CRON_SECRET` is set in Vercel environment variables, include the header `Authorization: Bearer <CRON_SECRET>`.
+
+## 17. Finance, Plans, and Reports
+
+Finance and aggregate reporting endpoints require a signed-in user. Cash reconciliation, expenses, receipt archive, and reports are Dentist-only. Payment entry and patient-scoped payment workflows are limited to Dentist/Receptionist; estimate and care-sheet workflows allow Dentist/Informaticienne.
+
+| Method | Endpoint | Access | Purpose |
+| --- | --- | --- | --- |
+| `GET` | `/api/v1/payments/receipts?search=` | Dentist | Search immutable receipt snapshots by number, date, or patient. |
+| `GET` | `/api/v1/cashflow/expenses?month=YYYY-MM` | Dentist | Expense totals, category breakdown, and recent expense rows. |
+| `POST` | `/api/v1/cashflow/expenses` | Dentist | Record an expense in DA. |
+| `DELETE` | `/api/v1/cashflow/expenses/:id` | Dentist | Void an expense with audit fields. |
+| `GET` | `/api/v1/cashflow/close?sessionDate=YYYY-MM-DD` | Dentist | Read expected/count/variance for a cash session. |
+| `POST` | `/api/v1/cashflow/count` | Receptionist | Submit the counted amount for Dentist follow-up. |
+| `POST` | `/api/v1/cashflow/close` | Dentist | Reconcile and close the cash session for the requested date. |
+| `GET` | `/api/v1/cashflow/profitability?month=YYYY-MM` | Dentist | Read collections, expenses, and net result. |
+| `GET` | `/api/v1/cashflow/acts` | Dentist | Read the effective clinic-act catalogue. |
+| `GET` | `/api/v1/plans/estimates?from=&to=` | Dentist/Informaticienne | Read estimate status counts and versions. |
+| `POST` | `/api/v1/plans/estimates` | Dentist/Informaticienne | Create an estimate draft and first version. |
+| `PATCH` | `/api/v1/plans/estimates/:id/status` | Dentist/Informaticienne | Advance an estimate through its allowed statuses. |
+| `POST` | `/api/v1/plans/estimates/:id/versions` | Dentist/Informaticienne | Add a revised estimate version. |
+| `GET` | `/api/v1/plans/acts` | Dentist/Informaticienne | Read effective clinic acts for care-sheet preparation. |
+| `POST` | `/api/v1/plans/care-sheets` | Dentist/Informaticienne | Save a care-sheet snapshot. |
+| `GET` | `/api/v1/plans/care-sheets?patientId=` | Dentist/Informaticienne | Read prepared care sheets, optionally for one patient. |
+| `GET` | `/api/v1/reports/:reportKey?from=&to=` | Dentist | Read one allowlisted report; some reports return an explicit unavailable state when source data is absent. |
+| `POST` | `/api/v1/reports/builder` | Dentist | Run a validated aggregate report using allowlisted dimensions, measures, and chart types. |
+
+All amounts are integer Algerian dinars (DA). Report exports are generated in the desktop client as CSV or browser print output. No external recipient delivery is configured.
 
 

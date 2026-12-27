@@ -1,16 +1,45 @@
+import { useEffect } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { HashRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom'
 import { AppShell } from './components/AppShell'
+import { NotFound } from './components/ContentStates'
 import { DevRoleRouteToolbar } from './components/DevRoleRouteToolbar'
 import { ProtectedRoute } from './components/ProtectedRoute'
+import { AppearanceAdminPage } from './features/admin/AppearanceAdminPage'
+import { HelpCenterPage } from './features/admin/HelpCenterPage'
+import { PermissionsAdminPage } from './features/admin/PermissionsAdminPage'
+import { SecurityAdminPage } from './features/admin/SecurityAdminPage'
+import { UsersAdminPage } from './features/admin/UsersAdminPage'
+import { AgendaDayPage } from './features/appointments/AgendaDayPage'
+import { AgendaMonthPage } from './features/appointments/AgendaMonthPage'
+import { AgendaWeekPage } from './features/appointments/AgendaWeekPage'
+import { AppointmentCancelPage } from './features/appointments/AppointmentCancelPage'
+import { AppointmentClosuresPage } from './features/appointments/AppointmentClosuresPage'
+import { AppointmentConflictPage } from './features/appointments/AppointmentConflictPage'
+import { AppointmentDetailPage } from './features/appointments/AppointmentDetailPage'
+import { AppointmentPlansPage } from './features/appointments/AppointmentPlansPage'
+import { AppointmentWaitlistPage } from './features/appointments/AppointmentWaitlistPage'
 import { ChairsidePage } from './features/chairside/ChairsidePage'
 import { FastVisitPage } from './features/chairside/FastVisitPage'
+import { FirstLoginPasswordPage } from './features/access/FirstLoginPasswordPage'
+import { ForgotPasswordPage } from './features/access/ForgotPasswordPage'
+import { MaintenanceUpdatePage } from './features/access/MaintenanceUpdatePage'
+import { RecoveryPage } from './features/access/RecoveryPage'
+import { SessionExpiredPage } from './features/access/SessionExpiredPage'
+import { WelcomeTourPage } from './features/access/WelcomeTourPage'
+import { PaymentsPage } from './features/finance/PaymentsPage'
+import { CashflowPage } from './features/finance/CashflowPage'
+import { PlansPage } from './features/plans/PlansPage'
+import { ReportsPage } from './features/reports/ReportsPage'
 import { AppointmentDrawer } from './features/operations/AppointmentDrawer'
 import { GlobalSearchModal } from './features/operations/GlobalSearchModal'
 import { LockScreenPage } from './features/operations/LockScreenPage'
 import { ModuleWorkspacePage } from './features/operations/ModuleWorkspacePage'
 import { NewPatientDrawer } from './features/operations/NewPatientDrawer'
+import { NotificationDrawer } from './features/operations/NotificationDrawer'
+import { ShortcutsModal } from './features/operations/ShortcutsModal'
 import { StockAlertsPage } from './features/operations/StockAlertsPage'
+import { SystemIncidentModal } from './features/operations/SystemIncidentModal'
 import { TomorrowRemindersPage } from './features/operations/TomorrowRemindersPage'
 import { OverviewPage } from './features/overview/OverviewPage'
 import { ArrivalDrawer } from './features/queue/ArrivalDrawer'
@@ -29,8 +58,10 @@ import { FollowUpsPage } from './features/reminders/FollowUpsPage'
 import { MessageTemplatesPage } from './features/reminders/MessageTemplatesPage'
 import { SatisfactionPage } from './features/reminders/SatisfactionPage'
 import { AuthProvider } from './hooks/useAuth'
-import { ClinicStoreProvider } from './hooks/useClinicStore'
+import { ClinicStoreProvider, useClinicStore } from './hooks/useClinicStore'
+import { applyAppearancePreferences, getAppearancePreferences } from './lib/appearanceSettings'
 import { DashboardPage } from './pages/DashboardPage'
+import { DevUiShowcasePage } from './pages/DevUiShowcasePage'
 import { LoginPage } from './pages/LoginPage'
 
 const queryClient = new QueryClient({
@@ -43,10 +74,22 @@ const queryClient = new QueryClient({
 })
 
 function AuthenticatedLayout(): React.JSX.Element {
+  const { systemIncident, closeSystemIncident, setStatusBarIssue, showToast } = useClinicStore()
+
   return (
     <AppShell>
       <Outlet />
       <GlobalSearchModal />
+      <NotificationDrawer />
+      <ShortcutsModal />
+      <SystemIncidentModal
+        incident={systemIncident}
+        onClose={closeSystemIncident}
+        onRetrySave={() => {
+          setStatusBarIssue('none')
+          showToast({ title: 'Enregistrement synchronisé', variant: 'success' })
+        }}
+      />
       <ArrivalDrawer />
       <EmergencyDrawer />
       <RecallDrawer />
@@ -58,6 +101,10 @@ function AuthenticatedLayout(): React.JSX.Element {
 }
 
 function App(): React.JSX.Element {
+  useEffect(() => {
+    applyAppearancePreferences(getAppearancePreferences())
+  }, [])
+
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
@@ -65,9 +112,16 @@ function App(): React.JSX.Element {
           <HashRouter>
             <Routes>
               <Route path="/login" element={<LoginPage />} />
+              <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+              <Route path="/first-login" element={<FirstLoginPasswordPage />} />
+              <Route path="/session-expired" element={<SessionExpiredPage />} />
               <Route path="/lock" element={<LockScreenPage />} />
 
               <Route element={<ProtectedRoute />}>
+                <Route path="/recovery" element={<RecoveryPage />} />
+                <Route path="/welcome" element={<WelcomeTourPage />} />
+                <Route path="/maintenance" element={<MaintenanceUpdatePage />} />
+                <Route path="/queue/c6" element={<WaitingDisplayPage />} />
                 <Route element={<AuthenticatedLayout />}>
                   {/* B1-B4 Overview Routes */}
                   <Route path="/dashboard" element={<DashboardPage />} />
@@ -81,13 +135,20 @@ function App(): React.JSX.Element {
                   <Route path="/chairside" element={<ChairsidePage />} />
                   <Route path="/fast-visit" element={<FastVisitPage />} />
 
-                  {/* C1-C7 Queue & Chairside Workflows */}
+                  {/* C1-C7 Queue & Panels Workflows */}
                   <Route path="/queue" element={<QueuePage />} />
                   <Route path="/queue/c1b" element={<QueuePage presetMode="c1b" />} />
+                  <Route path="/queue/c5" element={<QueuePage presetMode="offline" />} />
                   <Route path="/queue/offline" element={<QueuePage presetMode="offline" />} />
+                  {import.meta.env.DEV && (
+                    <>
+                      <Route path="/queue/empty" element={<QueuePage presetMode="empty" />} />
+                      <Route path="/queue/loading" element={<QueuePage presetMode="loading" />} />
+                      <Route path="/queue/error" element={<QueuePage presetMode="error" />} />
+                    </>
+                  )}
                   <Route path="/queue/c3b" element={<EmergencyConfirmedPage />} />
                   <Route path="/queue/c4a" element={<PatientCheckPage />} />
-                  <Route path="/queue/c6" element={<WaitingDisplayPage />} />
                   <Route path="/queue/c7" element={<QueueAnalysisPage />} />
 
                   {/* Linked Sub-Pages from B1-B4 Cards */}
@@ -118,16 +179,20 @@ function App(): React.JSX.Element {
                     <Route path="/followups/satisfaction" element={<SatisfactionPage />} />
                   </Route>
 
-                  {/* Secondary Sidebar Modules (Role-Guarded) */}
+                  {/* D1-D9 Calendar & Appointment Scheduling */}
+                  <Route path="/agenda" element={<AgendaDayPage />} />
+                  <Route path="/agenda/week" element={<AgendaWeekPage />} />
+                  <Route path="/agenda/month" element={<AgendaMonthPage />} />
+                  <Route path="/agenda/d4b" element={<AppointmentConflictPage />} />
+                  <Route path="/agenda/appointment/:id" element={<AppointmentDetailPage />} />
                   <Route
-                    path="/agenda"
-                    element={
-                      <ModuleWorkspacePage
-                        title="Agenda & RDV"
-                        subtitle="Planification des consultations et créneaux du cabinet."
-                      />
-                    }
+                    path="/agenda/appointment/:id/cancel"
+                    element={<AppointmentCancelPage />}
                   />
+                  <Route path="/agenda/waitlist" element={<AppointmentWaitlistPage />} />
+                  <Route path="/agenda/plans" element={<AppointmentPlansPage />} />
+                  <Route path="/agenda/plans/:planId" element={<AppointmentPlansPage />} />
+                  <Route path="/agenda/closures" element={<AppointmentClosuresPage />} />
                   <Route
                     path="/patients"
                     element={
@@ -137,16 +202,7 @@ function App(): React.JSX.Element {
                       />
                     }
                   />
-                  <Route
-                    path="/plans"
-                    element={
-                      <ModuleWorkspacePage
-                        title="Plans & devis"
-                        subtitle="Suivi des plans de traitement et devis."
-                        allowedRoles={['DENTIST', 'INFORMATICIENNE']}
-                      />
-                    }
-                  />
+                  <Route path="/plans" element={<PlansPage />} />
                   <Route
                     path="/imaging"
                     element={
@@ -215,36 +271,9 @@ function App(): React.JSX.Element {
                       />
                     }
                   />
-                  <Route
-                    path="/payments"
-                    element={
-                      <ModuleWorkspacePage
-                        title="Paiements"
-                        subtitle="Encaissement rapide et reçus de versement."
-                        allowedRoles={['DENTIST', 'RECEPTIONIST']}
-                      />
-                    }
-                  />
-                  <Route
-                    path="/cashflow"
-                    element={
-                      <ModuleWorkspacePage
-                        title="Caisse & dépenses"
-                        subtitle="Coffre financier, clôture de caisse et dépenses."
-                        allowedRoles={['DENTIST']}
-                      />
-                    }
-                  />
-                  <Route
-                    path="/reports"
-                    element={
-                      <ModuleWorkspacePage
-                        title="Rapports & analyses"
-                        subtitle="Indicateurs financiers, rétention et activité."
-                        allowedRoles={['DENTIST']}
-                      />
-                    }
-                  />
+                  <Route path="/payments" element={<PaymentsPage />} />
+                  <Route path="/cashflow" element={<CashflowPage />} />
+                  <Route path="/reports" element={<ReportsPage />} />
                   <Route
                     path="/system"
                     element={
@@ -265,20 +294,27 @@ function App(): React.JSX.Element {
                       />
                     }
                   />
+                  <Route path="/help" element={<HelpCenterPage />} />
                   <Route
-                    path="/settings"
                     element={
-                      <ModuleWorkspacePage
-                        title="Paramètres"
-                        subtitle="Droits, permissions et préférences du cabinet."
-                        allowedRoles={['DENTIST']}
+                      <ProtectedRoute
+                        requiredZone="settings"
+                        deniedTitle="Administration réservée au Dentiste"
                       />
                     }
-                  />
+                  >
+                    <Route path="/settings" element={<Navigate to="/settings/users" replace />} />
+                    <Route path="/settings/users" element={<UsersAdminPage />} />
+                    <Route path="/settings/permissions" element={<PermissionsAdminPage />} />
+                    <Route path="/settings/appearance" element={<AppearanceAdminPage />} />
+                    <Route path="/settings/security" element={<SecurityAdminPage />} />
+                  </Route>
+                  {import.meta.env.DEV && <Route path="/dev/ui" element={<DevUiShowcasePage />} />}
+                  <Route path="*" element={<NotFound />} />
                 </Route>
               </Route>
 
-              <Route path="*" element={<Navigate to="/dashboard" replace />} />
+              <Route path="*" element={<Navigate to="/login" replace />} />
             </Routes>
 
             <DevRoleRouteToolbar />

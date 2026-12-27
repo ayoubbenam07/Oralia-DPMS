@@ -12,6 +12,9 @@ import paymentsRoutes from './modules/payments/payments.routes.js';
 import prescriptionsRoutes from './modules/prescriptions/prescriptions.routes.js';
 import broadcastsRoutes from './modules/broadcasts/broadcasts.routes.js';
 import analyticsRoutes from './modules/analytics/analytics.routes.js';
+import cashflowRoutes from './modules/cashflow/cashflow.routes.js';
+import plansRoutes from './modules/plans/plans.routes.js';
+import reportsRoutes from './modules/reports/reports.routes.js';
 import { processReminders } from './jobs/reminders.job.js';
 
 const app = express();
@@ -62,6 +65,9 @@ app.use(`${API_PREFIX}/payments`, paymentsRoutes);
 app.use(`${API_PREFIX}/prescriptions`, prescriptionsRoutes);
 app.use(`${API_PREFIX}/broadcasts`, broadcastsRoutes);
 app.use(`${API_PREFIX}/analytics`, analyticsRoutes);
+app.use(`${API_PREFIX}/cashflow`, cashflowRoutes);
+app.use(`${API_PREFIX}/plans`, plansRoutes);
+app.use(`${API_PREFIX}/reports`, reportsRoutes);
 
 // 404 Handler
 app.use((req, res) => {

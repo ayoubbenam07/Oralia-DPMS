@@ -38,3 +38,194 @@ body {
   color: var(--color-ink);
   -webkit-font-smoothing: antialiased;
 }
+
+/* Motion & M11 · Apparence preferences applied to root documentElement */
+:root {
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 120ms;
+  --dur-base: 200ms;
+  --dur-panel: 220ms;
+  --dur-item: 150ms;
+  --dur-popover: 140ms;
+  --oralia-card-pad: 24px;
+  --oralia-row-py: 14px;
+  --oralia-gap: 24px;
+}
+
+.sidebar-shell {
+  transition: width var(--dur-panel) var(--ease-out);
+}
+
+.sidebar-shell[data-collapsed='true'] {
+  transition: width var(--dur-panel) var(--ease-out) 60ms;
+}
+
+.sidebar-label {
+  max-width: 180px;
+  overflow: hidden;
+  white-space: nowrap;
+  opacity: 1;
+  transition:
+    opacity 90ms var(--ease-out) 80ms,
+    max-width var(--dur-panel) var(--ease-out);
+}
+
+.sidebar-shell[data-collapsed='true'] .sidebar-label {
+  max-width: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 60ms var(--ease-out) 0ms,
+    max-width var(--dur-panel) var(--ease-out) 60ms;
+}
+
+.sidebar-accordion-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--dur-panel) var(--ease-out),
+    opacity var(--dur-item) var(--ease-out);
+}
+
+.sidebar-accordion-panel[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.sidebar-accordion-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+@keyframes sidebarChildIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.sidebar-accordion-panel[data-open='true'] .sidebar-child-item {
+  animation: sidebarChildIn var(--dur-item) var(--ease-out) both;
+  animation-delay: calc(var(--item-idx, 0) * 28ms);
+}
+
+.sidebar-chevron {
+  transition: transform var(--dur-base) var(--ease-out);
+}
+
+.sidebar-chevron[data-open='true'] {
+  transform: rotate(90deg);
+}
+
+.sidebar-row-pill {
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-item) var(--ease-out),
+    box-shadow var(--dur-item) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+@keyframes sidebarPopoverIn {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.sidebar-popover {
+  animation: sidebarPopoverIn var(--dur-popover) var(--ease-out) both;
+}
+
+:root[data-density='compact'] {
+  --oralia-card-pad: 16px;
+  --oralia-row-py: 8px;
+  --oralia-gap: 16px;
+}
+
+:root[data-text-size='large'] {
+  font-size: 17px;
+}
+
+:root[data-reduce-motion='true'] *,
+:root[data-reduce-motion='true'] *::before,
+:root[data-reduce-motion='true'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  @page {
+    size: A5 portrait;
+    margin: 14mm;
+  }
+
+  @page care-sheet {
+    size: A4 portrait;
+    margin: 16mm;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  body:has(#report-print) * {
+    visibility: visible !important;
+  }
+
+  #receipt-print,
+  #receipt-print *,
+  #care-sheet-print,
+  #care-sheet-print *,
+  #agenda-print,
+  #agenda-print * {
+    visibility: visible !important;
+  }
+
+  #receipt-print {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    min-height: 100%;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+  }
+
+  #care-sheet-print,
+  #agenda-print {
+    page: care-sheet;
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    min-height: 100%;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+  }
+
+  #receipt-print .print-hidden,
+  #care-sheet-print .print-hidden,
+  #agenda-print .print-hidden {
+    display: none !important;
+  }
+}
