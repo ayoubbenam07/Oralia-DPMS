@@ -56,6 +56,29 @@ body {
   transition: width var(--dur-panel) var(--ease-out);
 }
 
+.sidebar-shell[data-collapsed='true'] {
+  transition: width var(--dur-panel) var(--ease-out) 60ms;
+}
+
+.sidebar-label {
+  max-width: 180px;
+  overflow: hidden;
+  white-space: nowrap;
+  opacity: 1;
+  transition:
+    opacity 90ms var(--ease-out) 80ms,
+    max-width var(--dur-panel) var(--ease-out);
+}
+
+.sidebar-shell[data-collapsed='true'] .sidebar-label {
+  max-width: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 60ms var(--ease-out) 0ms,
+    max-width var(--dur-panel) var(--ease-out) 60ms;
+}
+
 .sidebar-accordion-panel {
   display: grid;
   grid-template-rows: 0fr;
@@ -105,10 +128,6 @@ body {
     border-color var(--dur-item) var(--ease-out),
     box-shadow var(--dur-item) var(--ease-out),
     color var(--dur-fast) var(--ease-out);
-}
-
-.sidebar-label {
-  transition: opacity 90ms var(--ease-out);
 }
 
 @keyframes sidebarPopoverIn {
