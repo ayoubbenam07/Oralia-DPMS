@@ -3,13 +3,15 @@ import {
   INITIAL_CHAIRSIDE_SESSION,
   INITIAL_QUEUE,
   INITIAL_TOMORROW_REMINDERS,
-  NADIA_CHAIRSIDE_SESSION
+  NADIA_CHAIRSIDE_SESSION,
+  QUEUE_TIMELINE_TODAY
 } from '../data/clinicMockData'
 import type {
   ActiveDrawer,
   ActiveModal,
   ChairsideSession,
   QueuePatient,
+  QueueTimelineEntry,
   TomorrowReminder
 } from '../types/clinic'
 import type { CabinetNotification } from '../features/operations/NotificationDrawer'
@@ -76,6 +78,9 @@ const INITIAL_NOTIFICATIONS: CabinetNotification[] = [
 
 interface ClinicStoreContextValue {
   queue: QueuePatient[]
+  queueTimeline: QueueTimelineEntry[]
+  queueAuditTrail: { modifiedBy: string; modifiedAt: string }
+  karimSuspended: boolean
   chairsideSession: ChairsideSession | null
   lastCompletedPatientName: string | null
   isOffline: boolean
@@ -114,16 +119,26 @@ interface ClinicStoreContextValue {
   confirmArrival: (payload: {
     patientName: string
     phone: string
+    reason?: string
     noSmartphone: boolean
     isWalkIn: boolean
+    actorName?: string
   }) => void
-  insertEmergency: (payload: { patientName: string; reason: string; validatedBy: string }) => void
+  insertEmergency: (payload: {
+    patientName: string
+    reason: string
+    validatedBy: string
+    actorName?: string
+  }) => void
   markEmergencyPatientNotified: (patientId: string) => void
-  sendPatientToChair: (patientId: string) => void
+  reorderQueue: (fromIndex: number, toIndex: number, actorName?: string) => void
+  stepOutPatient: (patientId: string, actorName?: string) => void
+  sendPatientToChair: (patientId: string, actorName?: string) => void
+  setKarimSuspended: (suspended: boolean) => void
   loadNadiaInChair: () => void
   loadRachidInChair: () => void
   setChairAvailableState: () => void
-  markRecalled: (patientId: string, outcome: string) => void
+  markRecalled: (patientId: string, outcome: string, actorName?: string) => void
   saveFastVisit: (payload: Omit<FastVisitRecord, 'savedAt'>) => void
   undoFastVisit: () => void
   finishChairsideAssistant: () => void
@@ -133,8 +148,41 @@ interface ClinicStoreContextValue {
 
 const ClinicStoreContext = createContext<ClinicStoreContextValue | undefined>(undefined)
 
+function formatCurrentTimeLabel(): string {
+  const now = new Date()
+  return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+}
+
+function recalculateQueueWaits(items: QueuePatient[]): QueuePatient[] {
+  let cumulative = 0
+  return items.map((item) => {
+    if (item.isEmergency) {
+      return { ...item, estimatedMinutes: 0, waitLabel: 'Prioritaire' }
+    }
+    if (item.waitLabel === 'Prête' || item.waitLabel === 'En route') {
+      cumulative += 18
+      return { ...item, estimatedMinutes: cumulative }
+    }
+    cumulative += 18
+    return {
+      ...item,
+      estimatedMinutes: cumulative,
+      waitLabel: `≈ ${cumulative} min`
+    }
+  })
+}
+
 export function ClinicStoreProvider({ children }: { children: ReactNode }): React.JSX.Element {
   const [queue, setQueue] = useState<QueuePatient[]>(INITIAL_QUEUE)
+  const [queueTimeline, setQueueTimeline] = useState<QueueTimelineEntry[]>(QUEUE_TIMELINE_TODAY)
+  const [queueAuditTrail, setQueueAuditTrail] = useState<{
+    modifiedBy: string
+    modifiedAt: string
+  }>({
+    modifiedBy: 'Yasmine Haddad',
+    modifiedAt: '10:41'
+  })
+  const [karimSuspended, setKarimSuspended] = useState<boolean>(true)
   const [chairsideSession, setChairsideSession] = useState<ChairsideSession | null>(
     INITIAL_CHAIRSIDE_SESSION
   )
@@ -205,15 +253,20 @@ export function ClinicStoreProvider({ children }: { children: ReactNode }): Reac
     ({
       patientName,
       phone,
+      reason,
       noSmartphone,
-      isWalkIn
+      isWalkIn,
+      actorName
     }: {
       patientName: string
       phone: string
+      reason?: string
       noSmartphone: boolean
       isWalkIn: boolean
+      actorName?: string
     }) => {
       const trimmed = patientName.trim() || 'Nadia Mansouri'
+      const nowLabel = formatCurrentTimeLabel()
       const existing = queue.find((item) => item.fullName.toLowerCase() === trimmed.toLowerCase())
 
       if (existing) {
@@ -224,7 +277,8 @@ export function ClinicStoreProvider({ children }: { children: ReactNode }): Reac
                   ...item,
                   status: 'WAITING',
                   waitLabel: 'Prête',
-                  phone: phone || item.phone
+                  phone: phone || item.phone,
+                  arrivedAt: item.arrivedAt ?? nowLabel
                 }
               : item
           )
@@ -240,7 +294,7 @@ export function ClinicStoreProvider({ children }: { children: ReactNode }): Reac
           ticketNumber: `A-0${20 + queue.length}`,
           fullName: trimmed,
           initials,
-          reason: isWalkIn ? 'Patient de passage' : 'Consultation',
+          reason: reason?.trim() || (isWalkIn ? 'Patient de passage' : 'Consultation'),
           dossierId: `P-0${130 + queue.length}`,
           phone: phone || '0661 00 00 00',
           isNewPatient: true,
@@ -248,16 +302,37 @@ export function ClinicStoreProvider({ children }: { children: ReactNode }): Reac
           waitLabel: 'Prête',
           estimatedMinutes: 18,
           avatarTone: 'violet',
-          arrivedAt: '10:42'
+          arrivedAt: nowLabel
         }
         setQueue((prev) => [newEntry, ...prev])
+        setQueueTimeline((prev) => [
+          ...prev,
+          {
+            id: `tl-${Date.now()}`,
+            patientName: trimmed,
+            arrivedAt: nowLabel,
+            inChairAt: '—',
+            exitedAt: '—',
+            status: 'WAITING'
+          }
+        ])
       }
 
       if (chairsideSession?.patientName === 'Rachid Kaci') {
         setLastCompletedPatientName('Rachid Kaci')
         setChairsideSession(null)
+        setQueueTimeline((prev) =>
+          prev.map((entry) =>
+            entry.patientName === 'Rachid Kaci' && entry.exitedAt === '—'
+              ? { ...entry, exitedAt: nowLabel, status: 'COMPLETED' }
+              : entry
+          )
+        )
       }
 
+      if (actorName) {
+        setQueueAuditTrail({ modifiedBy: actorName, modifiedAt: nowLabel })
+      }
       setActiveDrawer(null)
       showToast(
         noSmartphone
@@ -272,13 +347,16 @@ export function ClinicStoreProvider({ children }: { children: ReactNode }): Reac
     ({
       patientName,
       reason,
-      validatedBy
+      validatedBy,
+      actorName
     }: {
       patientName: string
       reason: string
       validatedBy: string
+      actorName?: string
     }) => {
       const trimmed = patientName.trim() || 'Yacine Boudiaf'
+      const nowLabel = formatCurrentTimeLabel()
       const parts = trimmed.split(' ').filter(Boolean)
       const initials =
         parts.length >= 2
@@ -303,15 +381,31 @@ export function ClinicStoreProvider({ children }: { children: ReactNode }): Reac
           dossierId: 'P-0115',
           phone: '0551 77 45 10',
           isNewPatient: false,
+          isEmergency: true,
           status: 'WAITING',
           waitLabel: 'Prioritaire',
           estimatedMinutes: 0,
           avatarTone: 'amber',
-          arrivedAt: '10:42'
+          arrivedAt: nowLabel
         }
         return [emergencyPatient, ...shifted]
       })
 
+      setQueueTimeline((prev) => [
+        ...prev,
+        {
+          id: `tl-urg-${Date.now()}`,
+          patientName: trimmed,
+          arrivedAt: nowLabel,
+          inChairAt: '—',
+          exitedAt: '—',
+          status: 'WAITING'
+        }
+      ])
+
+      if (actorName) {
+        setQueueAuditTrail({ modifiedBy: actorName, modifiedAt: nowLabel })
+      }
       setEmergencyConfirm({
         patientName: trimmed,
         reason,
@@ -336,8 +430,54 @@ export function ClinicStoreProvider({ children }: { children: ReactNode }): Reac
     )
   }, [])
 
+  const reorderQueue = useCallback(
+    (fromIndex: number, toIndex: number, actorName?: string) => {
+      setQueue((prev) => {
+        if (
+          fromIndex < 0 ||
+          toIndex < 0 ||
+          fromIndex >= prev.length ||
+          toIndex >= prev.length ||
+          fromIndex === toIndex
+        ) {
+          return prev
+        }
+        const next = [...prev]
+        const [moved] = next.splice(fromIndex, 1)
+        next.splice(toIndex, 0, moved)
+        return recalculateQueueWaits(next)
+      })
+      if (actorName) {
+        setQueueAuditTrail({ modifiedBy: actorName, modifiedAt: formatCurrentTimeLabel() })
+      }
+      showToast('Ordre de passage mis à jour.')
+    },
+    [showToast]
+  )
+
+  const stepOutPatient = useCallback(
+    (patientId: string, actorName?: string) => {
+      setQueue((prev) =>
+        prev.map((item) =>
+          item.id === patientId
+            ? {
+                ...item,
+                status: 'LEFT',
+                callbackOutcome: undefined
+              }
+            : item
+        )
+      )
+      if (actorName) {
+        setQueueAuditTrail({ modifiedBy: actorName, modifiedAt: formatCurrentTimeLabel() })
+      }
+      showToast('Patient indiqué comme sorti temporairement.')
+    },
+    [showToast]
+  )
+
   const sendPatientToChair = useCallback(
-    (patientId: string) => {
+    (patientId: string, actorName?: string) => {
       const target = queue.find((item) => item.id === patientId)
       if (!target) return
 
@@ -345,6 +485,8 @@ export function ClinicStoreProvider({ children }: { children: ReactNode }): Reac
         setActiveModal('suspended-treatment')
         return
       }
+
+      const nowLabel = formatCurrentTimeLabel()
 
       setChairsideSession({
         patientId: target.id,
@@ -366,7 +508,32 @@ export function ClinicStoreProvider({ children }: { children: ReactNode }): Reac
         remainingBalanceDa: target.isNewPatient ? 2500 : 6000
       })
 
-      setQueue((prev) => prev.filter((item) => item.id !== patientId))
+      setQueueTimeline((prev) => {
+        const exists = prev.some((entry) => entry.patientName === target.fullName)
+        if (exists) {
+          return prev.map((entry) =>
+            entry.patientName === target.fullName
+              ? { ...entry, inChairAt: nowLabel, status: 'IN_CHAIR' }
+              : entry
+          )
+        }
+        return [
+          ...prev,
+          {
+            id: `tl-${Date.now()}`,
+            patientName: target.fullName,
+            arrivedAt: target.arrivedAt ?? nowLabel,
+            inChairAt: nowLabel,
+            exitedAt: '—',
+            status: 'IN_CHAIR'
+          }
+        ]
+      })
+
+      if (actorName) {
+        setQueueAuditTrail({ modifiedBy: actorName, modifiedAt: nowLabel })
+      }
+      setQueue((prev) => recalculateQueueWaits(prev.filter((item) => item.id !== patientId)))
       setLastCompletedPatientName(null)
     },
     [queue]
@@ -388,35 +555,60 @@ export function ClinicStoreProvider({ children }: { children: ReactNode }): Reac
     setQueue((prev) =>
       prev.map((item) => (item.id === 'q-nadia' ? { ...item, waitLabel: 'Prête' } : item))
     )
+    setQueueTimeline((prev) =>
+      prev.map((entry) =>
+        entry.patientName === 'Rachid Kaci' && entry.exitedAt === '—'
+          ? { ...entry, exitedAt: '10:42', status: 'COMPLETED' }
+          : entry
+      )
+    )
   }, [])
 
   const markRecalled = useCallback(
-    (patientId: string, outcome: string) => {
+    (patientId: string, outcome: string, actorName?: string) => {
+      const normalizedOutcome = outcome || 'En route'
       setQueue((prev) =>
         prev.map((item) =>
           item.id === patientId
             ? {
                 ...item,
-                status: outcome === 'Ne répond pas' ? 'LEFT' : 'WAITING',
-                waitLabel: outcome === 'En route' ? 'En route' : item.waitLabel
+                status:
+                  normalizedOutcome === 'Ne répond pas'
+                    ? 'LEFT'
+                    : normalizedOutcome === 'Revenu en salle'
+                      ? 'WAITING'
+                      : 'CALLED_BACK',
+                waitLabel: normalizedOutcome === 'En route' ? 'En route' : item.waitLabel,
+                callbackOutcome: normalizedOutcome
               }
             : item
         )
       )
+      if (actorName) {
+        setQueueAuditTrail({ modifiedBy: actorName, modifiedAt: formatCurrentTimeLabel() })
+      }
       setActiveDrawer(null)
-      showToast(`Rappel enregistré (${outcome || 'Appelé'}).`)
+      showToast(`Rappel enregistré (${normalizedOutcome}).`)
     },
     [showToast]
   )
 
   const saveFastVisit = useCallback(
     (payload: Omit<FastVisitRecord, 'savedAt'>) => {
+      const nowLabel = formatCurrentTimeLabel()
       setPreviousChairsideSnapshot((prev) => prev ?? chairsideSession)
       setLastFastVisit({
         ...payload,
-        savedAt: '10:42'
+        savedAt: nowLabel
       })
       setLastCompletedPatientName(payload.patientName)
+      setQueueTimeline((prev) =>
+        prev.map((entry) =>
+          entry.patientName === payload.patientName && entry.exitedAt === '—'
+            ? { ...entry, exitedAt: nowLabel, status: 'COMPLETED' }
+            : entry
+        )
+      )
       setChairsideSession(null)
     },
     [chairsideSession]
@@ -434,7 +626,15 @@ export function ClinicStoreProvider({ children }: { children: ReactNode }): Reac
 
   const finishChairsideAssistant = useCallback(() => {
     const name = chairsideSession?.patientName ?? 'Rachid Kaci'
+    const nowLabel = formatCurrentTimeLabel()
     setLastCompletedPatientName(name)
+    setQueueTimeline((prev) =>
+      prev.map((entry) =>
+        entry.patientName === name && entry.exitedAt === '—'
+          ? { ...entry, exitedAt: nowLabel, status: 'COMPLETED' }
+          : entry
+      )
+    )
     setChairsideSession(null)
     showToast(`Séance de ${name} marquée terminée au fauteuil.`)
   }, [chairsideSession?.patientName, showToast])
@@ -451,9 +651,13 @@ export function ClinicStoreProvider({ children }: { children: ReactNode }): Reac
 
   const resetDemoState = useCallback(() => {
     setQueue(INITIAL_QUEUE)
+    setQueueTimeline(QUEUE_TIMELINE_TODAY)
+    setQueueAuditTrail({ modifiedBy: 'Yasmine Haddad', modifiedAt: '10:41' })
+    setKarimSuspended(true)
     setChairsideSession(INITIAL_CHAIRSIDE_SESSION)
     setLastCompletedPatientName(null)
     setIsOffline(false)
+    setStatusBarIssue('none')
     setIsSearchOpen(false)
     setActiveDrawer(null)
     setActiveModal(null)
@@ -466,6 +670,9 @@ export function ClinicStoreProvider({ children }: { children: ReactNode }): Reac
     <ClinicStoreContext.Provider
       value={{
         queue,
+        queueTimeline,
+        queueAuditTrail,
+        karimSuspended,
         chairsideSession,
         lastCompletedPatientName,
         isOffline,
@@ -504,7 +711,10 @@ export function ClinicStoreProvider({ children }: { children: ReactNode }): Reac
         confirmArrival,
         insertEmergency,
         markEmergencyPatientNotified,
+        reorderQueue,
+        stepOutPatient,
         sendPatientToChair,
+        setKarimSuspended,
         loadNadiaInChair,
         loadRachidInChair,
         setChairAvailableState,
