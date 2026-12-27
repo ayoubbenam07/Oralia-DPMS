@@ -5,6 +5,7 @@ import { getReport, runReportBuilder, type ReportData, type ReportKey } from '..
 import { Button } from '../../components/Button'
 import { ModuleWorkspacePage } from '../operations/ModuleWorkspacePage'
 import { useAuth } from '../../hooks/useAuth'
+import { formatFrenchApiError } from '../../lib/apiError'
 
 const reportList: { key: ReportKey; title: string; description: string }[] = [
   {
@@ -526,7 +527,7 @@ export function ReportsPage(): React.JSX.Element {
         <div className="rounded-2xl bg-card p-8 text-sm text-muted">Chargement du rapport…</div>
       ) : report.isError ? (
         <div role="alert" className="rounded-2xl bg-card p-6 text-sm text-red-text">
-          Impossible de charger ce rapport.
+          {formatFrenchApiError(report.error, 'Impossible de charger ce rapport.')}
         </div>
       ) : (
         <ResultView data={report.data ?? { reportKey: selected, available: false }} />
@@ -581,7 +582,7 @@ export function ReportsPage(): React.JSX.Element {
         </div>
         {builder.isError && (
           <p role="alert" className="mt-3 text-sm text-red-text">
-            Impossible de générer ce rapport.
+            {formatFrenchApiError(builder.error, 'Impossible de générer ce rapport.')}
           </p>
         )}
         {builder.data && (

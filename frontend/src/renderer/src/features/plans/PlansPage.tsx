@@ -12,6 +12,7 @@ import {
 import { searchFinancePatients } from '../../api/finance.api'
 import { Button } from '../../components/Button'
 import { useAuth } from '../../hooks/useAuth'
+import { formatFrenchApiError } from '../../lib/apiError'
 import { ModuleWorkspacePage } from '../operations/ModuleWorkspacePage'
 
 const today = (): string =>
@@ -161,7 +162,7 @@ export function PlansPage(): React.JSX.Element {
         <>
           {estimates.isError && (
             <div role="alert" className="text-sm text-red-text">
-              <p>Impossible de charger les devis.</p>
+              <p>{formatFrenchApiError(estimates.error, 'Impossible de charger les devis.')}</p>
               <Button size="sm" variant="secondary" onClick={() => void estimates.refetch()}>
                 Réessayer
               </Button>
@@ -271,7 +272,10 @@ export function PlansPage(): React.JSX.Element {
             </Button>
             {createEstimateMutation.error && (
               <p role="alert" className="mt-2 text-sm text-red-text">
-                Impossible de créer le devis.
+                {formatFrenchApiError(
+                  createEstimateMutation.error,
+                  'Impossible de créer le devis.'
+                )}
               </p>
             )}
           </section>
@@ -420,7 +424,7 @@ export function PlansPage(): React.JSX.Element {
           </Button>
           {careSheetMutation.error && (
             <p role="alert" className="mt-3 text-sm text-red-text">
-              Impossible de préparer le document.
+              {formatFrenchApiError(careSheetMutation.error, 'Impossible de préparer le document.')}
             </p>
           )}
         </section>

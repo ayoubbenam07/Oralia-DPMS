@@ -13,6 +13,7 @@ import {
 } from '../../api/cashflow.api'
 import { Button } from '../../components/Button'
 import { useAuth } from '../../hooks/useAuth'
+import { formatFrenchApiError } from '../../lib/apiError'
 import { ModuleWorkspacePage } from '../operations/ModuleWorkspacePage'
 
 const today = (): string =>
@@ -167,7 +168,9 @@ export function CashflowPage(): React.JSX.Element {
             <p className="text-sm text-muted">Calcul du rapprochement…</p>
           ) : cashClose.isError ? (
             <div role="alert" className="text-sm text-red-text">
-              <p>Impossible de charger le rapprochement.</p>
+              <p>
+                {formatFrenchApiError(cashClose.error, 'Impossible de charger le rapprochement.')}
+              </p>
               <Button size="sm" variant="secondary" onClick={() => void cashClose.refetch()}>
                 Réessayer
               </Button>
@@ -205,9 +208,7 @@ export function CashflowPage(): React.JSX.Element {
           )}
           {closeMutation.error && (
             <p role="alert" className="text-sm text-red-text">
-              {closeMutation.error instanceof Error
-                ? closeMutation.error.message
-                : 'Impossible de clôturer la caisse.'}
+              {formatFrenchApiError(closeMutation.error, 'Impossible de clôturer la caisse.')}
             </p>
           )}
         </section>
@@ -286,9 +287,10 @@ export function CashflowPage(): React.JSX.Element {
               </div>
               {addMutation.error && (
                 <p role="alert" className="text-sm text-red-text md:col-span-2">
-                  {addMutation.error instanceof Error
-                    ? addMutation.error.message
-                    : 'Impossible d’enregistrer cette dépense.'}
+                  {formatFrenchApiError(
+                    addMutation.error,
+                    'Impossible d’enregistrer cette dépense.'
+                  )}
                 </p>
               )}
             </section>
@@ -358,7 +360,9 @@ export function CashflowPage(): React.JSX.Element {
               {expenses.isLoading && <p className="py-4 text-sm text-muted">Chargement…</p>}
               {expenses.isError && (
                 <div role="alert" className="py-4 text-sm text-red-text">
-                  <p>Impossible de charger les dépenses.</p>
+                  <p>
+                    {formatFrenchApiError(expenses.error, 'Impossible de charger les dépenses.')}
+                  </p>
                   <Button size="sm" variant="secondary" onClick={() => void expenses.refetch()}>
                     Réessayer
                   </Button>
@@ -392,7 +396,9 @@ export function CashflowPage(): React.JSX.Element {
             <p className="mt-6 text-sm text-muted">Chargement…</p>
           ) : profitability.isError ? (
             <div role="alert" className="mt-6 text-sm text-red-text">
-              <p>Impossible de charger le résultat.</p>
+              <p>
+                {formatFrenchApiError(profitability.error, 'Impossible de charger le résultat.')}
+              </p>
               <Button size="sm" variant="secondary" onClick={() => void profitability.refetch()}>
                 Réessayer
               </Button>
@@ -466,7 +472,7 @@ export function CashflowPage(): React.JSX.Element {
             {clinicActs.isLoading && <p className="py-4 text-sm text-muted">Chargement…</p>}
             {clinicActs.isError && (
               <div role="alert" className="py-4 text-sm text-red-text">
-                <p>Impossible de charger les actes.</p>
+                <p>{formatFrenchApiError(clinicActs.error, 'Impossible de charger les actes.')}</p>
                 <Button size="sm" variant="secondary" onClick={() => void clinicActs.refetch()}>
                   Réessayer
                 </Button>
