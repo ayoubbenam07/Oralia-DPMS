@@ -1,34 +1,69 @@
 import prisma from '../config/db.js';
 
 /**
- * Calendar & Working-Hours Validator
- * 
+ * Calendar & Clinic Closure Validator
+ *
  * Enforces:
- * - No appointments on Fridays (day 5) or Sundays (day 0) — weekly holidays
- * - No appointments during the dentist's 4 weeks of annual leave
- * - No double-booking when exact time slots are assigned
+ * - Weekly & one-off closure rules from `clinic_closure` (defaults: Friday=5, Sunday=0)
+ * - Agenda-blocking broadcasts (`ClinicBroadcast` where `blocks_agenda = true`)
+ * - Non-emergency double-booking rule matching `Appointment_active_slot_unique`
  */
 
-/**
- * Checks if a date falls on a Friday (5) or Sunday (0).
- * @param {Date} date
- * @returns {boolean}
- */
+function toDateOnly(value) {
+  const d = new Date(value);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+}
+
 export function isWeeklyHoliday(date) {
-  const day = date.getDay();
-  return day === 0 || day === 5; // Sunday = 0, Friday = 5
+  const day = toDateOnly(date).getUTCDay();
+  return day === 0 || day === 5;
 }
 
 /**
- * Checks if a date falls within any of the dentist's annual holiday periods.
- * Queries ClinicBroadcast records of type "HOLIDAY_ANNOUNCEMENT".
- * @param {Date} date
- * @returns {Promise<{ isHoliday: boolean, holidayTitle?: string }>}
+ * Checks `clinic_closure` rules (weekly & date-range) and `blocks_agenda` broadcasts.
  */
-export async function isAnnualHoliday(date) {
-  const holidays = await prisma.clinicBroadcast.findMany({
+export async function checkClinicClosure(date) {
+  const checkDate = toDateOnly(date);
+  const dayOfWeek = checkDate.getUTCDay();
+
+  const closures = await prisma.clinicClosure.findMany({
+    where: { isActive: true },
+    select: {
+      closureType: true,
+      dayOfWeek: true,
+      startDate: true,
+      endDate: true,
+      reason: true,
+    },
+  });
+
+  for (const closure of closures) {
+    if (closure.closureType === 'WEEKLY_RULE' && closure.dayOfWeek === dayOfWeek) {
+      return { closed: true, reason: closure.reason };
+    }
+    if (
+      closure.closureType !== 'WEEKLY_RULE' &&
+      closure.startDate &&
+      closure.endDate
+    ) {
+      const start = toDateOnly(closure.startDate);
+      const end = toDateOnly(closure.endDate);
+      if (checkDate >= start && checkDate <= end) {
+        return { closed: true, reason: closure.reason };
+      }
+    }
+  }
+
+  // Fallback weekly guard if weekly closure rows were removed/disabled unexpectedly
+  if (closures.length === 0 && isWeeklyHoliday(checkDate)) {
+    const dayName = dayOfWeek === 5 ? 'Friday' : 'Sunday';
+    return { closed: true, reason: `Cannot book on ${dayName} (weekly holiday)` };
+  }
+
+  // Check agenda-blocking broadcasts
+  const blockingBroadcasts = await prisma.clinicBroadcast.findMany({
     where: {
-      type: 'HOLIDAY_ANNOUNCEMENT',
+      blocksAgenda: true,
       holidayStartDate: { not: null },
       holidayEndDate: { not: null },
     },
@@ -39,37 +74,29 @@ export async function isAnnualHoliday(date) {
     },
   });
 
-  for (const holiday of holidays) {
-    const start = new Date(holiday.holidayStartDate);
-    const end = new Date(holiday.holidayEndDate);
-    // Normalize to date-only comparison
-    const checkDate = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-    const startDate = new Date(start.getFullYear(), start.getMonth(), start.getDate());
-    const endDate = new Date(end.getFullYear(), end.getMonth(), end.getDate());
-
-    if (checkDate >= startDate && checkDate <= endDate) {
-      return { isHoliday: true, holidayTitle: holiday.title };
+  for (const b of blockingBroadcasts) {
+    const start = toDateOnly(b.holidayStartDate);
+    const end = toDateOnly(b.holidayEndDate);
+    if (checkDate >= start && checkDate <= end) {
+      return { closed: true, reason: `Cannot book during clinic closure: ${b.title}` };
     }
   }
 
-  return { isHoliday: false };
+  return { closed: false };
 }
 
 /**
- * Checks if a specific time slot is already booked on a given date.
- * Enforces the "No Double-Booking" rule.
- * @param {Date} appointmentDate
- * @param {Date} exactSlotTime
- * @param {string} [excludeAppointmentId] - Optional appointment ID to exclude (for updates)
- * @returns {Promise<boolean>}
+ * Checks if a specific non-emergency time slot is already booked on a given date.
  */
 export async function isSlotTaken(appointmentDate, exactSlotTime, excludeAppointmentId = null) {
   if (!exactSlotTime) return false;
 
   const where = {
-    appointmentDate,
+    appointmentDate: toDateOnly(appointmentDate),
     exactSlotTime,
-    status: { notIn: ['CANCELLED', 'NO_SHOW'] },
+    status: { not: 'CANCELLED' },
+    isEmergency: false,
+    isArchived: false,
   };
 
   if (excludeAppointmentId) {
@@ -77,31 +104,24 @@ export async function isSlotTaken(appointmentDate, exactSlotTime, excludeAppoint
   }
 
   const existing = await prisma.appointment.findFirst({ where });
-  return !!existing;
+  return Boolean(existing);
 }
 
 /**
- * Validates an appointment date against all calendar rules.
- * @param {Date} date - The proposed appointment date
- * @param {Date} [exactSlotTime] - Optional exact time slot
- * @param {string} [excludeAppointmentId] - Optional appointment ID to exclude
- * @returns {Promise<{ valid: boolean, reason?: string }>}
+ * Validates an appointment date against closures and double-booking rules.
  */
-export async function validateAppointmentDate(date, exactSlotTime = null, excludeAppointmentId = null) {
-  // Rule 1: No Fridays or Sundays
-  if (isWeeklyHoliday(date)) {
-    const dayName = date.getDay() === 5 ? 'Friday' : 'Sunday';
-    return { valid: false, reason: `Cannot book on ${dayName} (weekly holiday)` };
+export async function validateAppointmentDate(
+  date,
+  exactSlotTime = null,
+  excludeAppointmentId = null,
+  { isEmergency = false } = {}
+) {
+  const closure = await checkClinicClosure(date);
+  if (closure.closed) {
+    return { valid: false, reason: closure.reason };
   }
 
-  // Rule 2: No annual holidays
-  const holiday = await isAnnualHoliday(date);
-  if (holiday.isHoliday) {
-    return { valid: false, reason: `Cannot book during holiday: ${holiday.holidayTitle}` };
-  }
-
-  // Rule 3: No double-booking
-  if (exactSlotTime) {
+  if (exactSlotTime && !isEmergency) {
     const taken = await isSlotTaken(date, exactSlotTime, excludeAppointmentId);
     if (taken) {
       return { valid: false, reason: 'This time slot is already booked (no double-booking allowed)' };
@@ -110,4 +130,3 @@ export async function validateAppointmentDate(date, exactSlotTime = null, exclud
 
   return { valid: true };
 }
-

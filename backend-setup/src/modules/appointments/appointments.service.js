@@ -1,40 +1,34 @@
 import prisma from '../../config/db.js';
+import { getIO } from '../../config/socket.js';
+import { writeAuditLog } from '../../config/dbContext.js';
 import { validateAppointmentDate } from '../../utils/calendar.util.js';
+import { normalizePhone, httpError } from '../../utils/dental.util.js';
 
-/**
- * Parse a date string (YYYY-MM-DD) or default to today.
- * Returns a Date object normalized to midnight.
- */
 function parseDate(dateStr) {
   if (dateStr) {
-    const d = new Date(dateStr);
-    return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    const d = new Date(`${dateStr}T00:00:00.000Z`);
+    return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
   }
   const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
 }
 
-/**
- * Get appointments for a given date, split by shift.
- */
 export async function getAppointmentsByDate(dateStr) {
   const date = parseDate(dateStr);
   const nextDay = new Date(date);
-  nextDay.setDate(nextDay.getDate() + 1);
+  nextDay.setUTCDate(nextDay.getUTCDate() + 1);
 
   const appointments = await prisma.appointment.findMany({
     where: {
-      appointmentDate: {
-        gte: date,
-        lt: nextDay,
-      },
+      isArchived: false,
+      appointmentDate: { gte: date, lt: nextDay },
     },
     include: {
       patient: {
-        select: { surname: true, firstName: true, telephone: true },
+        select: { id: true, fileNumber: true, surname: true, firstName: true, telephone: true },
       },
     },
-    orderBy: { appointmentDate: 'asc' },
+    orderBy: [{ exactSlotTime: 'asc' }, { createdAt: 'asc' }],
   });
 
   const morning = appointments.filter((a) => a.shift === 'MORNING_4H');
@@ -48,20 +42,15 @@ export async function getAppointmentsByDate(dateStr) {
   };
 }
 
-/**
- * Get quota status for new vs existing patient appointments on a date.
- */
 export async function getQuotaStatus(dateStr) {
   const date = parseDate(dateStr);
   const nextDay = new Date(date);
-  nextDay.setDate(nextDay.getDate() + 1);
+  nextDay.setUTCDate(nextDay.getUTCDate() + 1);
 
   const appointments = await prisma.appointment.findMany({
     where: {
-      appointmentDate: {
-        gte: date,
-        lt: nextDay,
-      },
+      isArchived: false,
+      appointmentDate: { gte: date, lt: nextDay },
       status: { not: 'CANCELLED' },
     },
     select: { isNewPatientSlot: true },
@@ -70,7 +59,7 @@ export async function getQuotaStatus(dateStr) {
   const total = appointments.length;
   const newPatients = appointments.filter((a) => a.isNewPatientSlot).length;
   const existingPatients = total - newPatients;
-  const newPatientPercentage = total > 0 ? Math.round((newPatients / total) * 100) : 0;
+  const newPatientPercentage = total > 0 ? Math.round((newPatients / total) * 1000) / 10 : 0;
 
   return {
     date: date.toISOString().split('T')[0],
@@ -79,67 +68,130 @@ export async function getQuotaStatus(dateStr) {
     total,
     newPatientPercentage,
     target: 40,
+    targetReached: newPatientPercentage >= 40,
   };
 }
 
-/**
- * Create an appointment as staff (for existing patient).
- */
-export async function createStaffBooking(data) {
-  const { patientId, treatmentPlanId, appointmentDate, shift, exactSlotTime, isNewPatientSlot, progressNote } = data;
+export async function createStaffBooking(data, actor, ipAddress) {
+  const {
+    patientId,
+    treatmentPlanId,
+    appointmentDate,
+    shift,
+    exactSlotTime,
+    isEmergency = false,
+    isNewPatientSlot,
+    progressNote,
+    rescheduledFromId,
+  } = data;
 
-  // Validate the appointment date against calendar rules
-  const validation = await validateAppointmentDate(appointmentDate, exactSlotTime || null);
-  if (!validation.valid) {
-    const error = new Error(validation.reason);
-    error.statusCode = 400;
-    throw error;
+  const patient = await prisma.patient.findFirst({ where: { id: patientId, isArchived: false } });
+  if (!patient) throw httpError('Patient not found', 404);
+
+  if (treatmentPlanId) {
+    const plan = await prisma.treatmentPlan.findFirst({
+      where: { id: treatmentPlanId, isArchived: false },
+    });
+    if (!plan || plan.patientId !== patientId) {
+      throw httpError('Treatment plan does not belong to specified patient', 400);
+    }
   }
 
-  const appointment = await prisma.appointment.create({
-    data: {
-      patientId,
-      treatmentPlanId: treatmentPlanId || null,
-      appointmentDate,
-      shift,
-      exactSlotTime: exactSlotTime || null,
-      isNewPatientSlot: isNewPatientSlot || false,
-      progressNote: progressNote || null,
-    },
-    include: {
-      patient: {
-        select: { surname: true, firstName: true, telephone: true },
-      },
-    },
-  });
+  if (rescheduledFromId) {
+    const prior = await prisma.appointment.findFirst({
+      where: { id: rescheduledFromId, isArchived: false },
+    });
+    if (!prior || prior.patientId !== patientId) {
+      throw httpError('Source appointment to reschedule not found for this patient', 404);
+    }
+  }
 
-  return appointment;
+  const validation = await validateAppointmentDate(appointmentDate, exactSlotTime || null, null, {
+    isEmergency,
+  });
+  if (!validation.valid) {
+    throw httpError(validation.reason, 400);
+  }
+
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const appointment = await tx.appointment.create({
+        data: {
+          patientId,
+          treatmentPlanId: treatmentPlanId || null,
+          appointmentDate,
+          shift,
+          exactSlotTime: exactSlotTime || null,
+          isEmergency,
+          isNewPatientSlot: isNewPatientSlot || false,
+          progressNote: progressNote || null,
+          rescheduledFromId: rescheduledFromId || null,
+        },
+        include: {
+          patient: {
+            select: { id: true, fileNumber: true, surname: true, firstName: true, telephone: true },
+          },
+        },
+      });
+      await writeAuditLog(tx, {
+        actorId: actor.id,
+        actorRole: actor.role,
+        action: 'APPOINTMENT_CREATED',
+        objectType: 'Appointment',
+        objectId: appointment.id,
+        afterJson: {
+          patientId,
+          appointmentDate: appointment.appointmentDate,
+          shift: appointment.shift,
+          isEmergency,
+        },
+        ipAddress,
+      });
+      return appointment;
+    });
+  } catch (err) {
+    if (err.code === 'P2002') {
+      throw httpError('This time slot is already booked (no double-booking allowed)', 409);
+    }
+    throw err;
+  }
 }
 
-/**
- * Create an appointment for a new (walk-in/call-in) patient.
- * Finds or creates the patient by telephone number.
- */
 export async function createNewPatientBooking(data) {
   const { surname, firstName, telephone, appointmentDate, shift } = data;
+  const validation = await validateAppointmentDate(appointmentDate);
+  if (!validation.valid) {
+    throw httpError(validation.reason, 400);
+  }
 
-  // Find or create patient by telephone
+  const normalized = normalizePhone(telephone);
+  const cleanSurname = surname.trim();
+  const cleanFirstName = firstName.trim();
+
+  // Match only exact identity + normalized phone; otherwise create a separate patient record (shared phone allowed)
   let patient = await prisma.patient.findFirst({
-    where: { telephone },
+    where: {
+      isArchived: false,
+      normalizedPhone: normalized,
+      surname: { equals: cleanSurname, mode: 'insensitive' },
+      firstName: { equals: cleanFirstName, mode: 'insensitive' },
+    },
   });
 
   if (!patient) {
-    patient = await prisma.patient.create({
-      data: { surname, firstName, telephone, isNewPatient: true },
+    const phoneInUse = await prisma.patient.count({
+      where: { isArchived: false, normalizedPhone: normalized },
     });
-  }
-
-  // Validate the appointment date against calendar rules
-  const validation = await validateAppointmentDate(appointmentDate);
-  if (!validation.valid) {
-    const error = new Error(validation.reason);
-    error.statusCode = 400;
-    throw error;
+    patient = await prisma.patient.create({
+      data: {
+        surname: cleanSurname,
+        firstName: cleanFirstName,
+        telephone: telephone.trim(),
+        normalizedPhone: normalized,
+        phoneShared: phoneInUse > 0,
+        isNewPatient: true,
+      },
+    });
   }
 
   const appointment = await prisma.appointment.create({
@@ -151,20 +203,23 @@ export async function createNewPatientBooking(data) {
     },
     include: {
       patient: {
-        select: { surname: true, firstName: true, telephone: true },
+        select: { id: true, fileNumber: true, surname: true, firstName: true, telephone: true },
       },
     },
+  });
+
+  const io = getIO();
+  io.to('clinic_staff').emit('appointment:new_web_booking', {
+    patient: appointment.patient,
+    appointment,
   });
 
   return appointment;
 }
 
-/**
- * Get a patient's own appointments.
- */
 export async function getMyAppointments(patientId) {
-  const appointments = await prisma.appointment.findMany({
-    where: { patientId },
+  return prisma.appointment.findMany({
+    where: { patientId, isArchived: false },
     orderBy: { appointmentDate: 'desc' },
     include: {
       treatmentPlan: {
@@ -172,87 +227,77 @@ export async function getMyAppointments(patientId) {
       },
     },
   });
-
-  return appointments;
 }
 
-/**
- * Patient confirms their own appointment.
- */
 export async function confirmAppointment(appointmentId, patientId) {
-  const appointment = await prisma.appointment.findUnique({
-    where: { id: appointmentId },
+  const appointment = await prisma.appointment.findFirst({
+    where: { id: appointmentId, isArchived: false },
   });
+  if (!appointment) throw httpError('Appointment not found', 404);
+  if (appointment.patientId !== patientId) throw httpError('This appointment does not belong to you', 403);
 
-  if (!appointment) {
-    const error = new Error('Appointment not found');
-    error.statusCode = 404;
-    throw error;
-  }
-
-  if (appointment.patientId !== patientId) {
-    const error = new Error('This appointment does not belong to you');
-    error.statusCode = 403;
-    throw error;
-  }
-
-  const updated = await prisma.appointment.update({
+  return prisma.appointment.update({
     where: { id: appointmentId },
     data: { status: 'PATIENT_CONFIRMED' },
   });
-
-  return updated;
 }
 
-/**
- * Update appointment status (staff action).
- */
-export async function updateAppointmentStatus(appointmentId, status) {
-  const appointment = await prisma.appointment.update({
-    where: { id: appointmentId },
-    data: { status },
+export async function updateAppointmentStatus(appointmentId, status, cancelReason, actor, ipAddress) {
+  const existing = await prisma.appointment.findFirst({
+    where: { id: appointmentId, isArchived: false },
   });
+  if (!existing) throw httpError('Appointment not found', 404);
 
-  return appointment;
+  if (status === 'CANCELLED' && (!cancelReason || cancelReason.trim().length === 0)) {
+    throw httpError('Cancellation reason is required', 400);
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.appointment.update({
+      where: { id: appointmentId },
+      data: {
+        status,
+        ...(status === 'CANCELLED'
+          ? { cancelReason: cancelReason.trim(), cancelledById: actor.id }
+          : {}),
+      },
+    });
+    await writeAuditLog(tx, {
+      actorId: actor.id,
+      actorRole: actor.role,
+      action: 'APPOINTMENT_STATUS_UPDATED',
+      objectType: 'Appointment',
+      objectId: appointmentId,
+      beforeJson: { status: existing.status },
+      afterJson: { status, cancelReason: updated.cancelReason },
+      ipAddress,
+    });
+    return updated;
+  });
 }
 
-/**
- * Patient reports that they cannot attend their own appointment.
- * Uses the existing CANCELLED status ("Cancelled or postponed") so no DB migration is needed.
- */
 export async function reportAbsence(appointmentId, patientId) {
-  const appointment = await prisma.appointment.findUnique({
-    where: { id: appointmentId },
+  const appointment = await prisma.appointment.findFirst({
+    where: { id: appointmentId, isArchived: false },
   });
 
-  if (!appointment) {
-    const error = new Error('Appointment not found');
-    error.statusCode = 404;
-    throw error;
-  }
-
-  if (appointment.patientId !== patientId) {
-    const error = new Error('This appointment does not belong to you');
-    error.statusCode = 403;
-    throw error;
-  }
-
+  if (!appointment) throw httpError('Appointment not found', 404);
+  if (appointment.patientId !== patientId) throw httpError('This appointment does not belong to you', 403);
   if (!['BOOKED', 'PATIENT_CONFIRMED'].includes(appointment.status)) {
-    const error = new Error('This appointment can no longer be cancelled');
-    error.statusCode = 400;
-    throw error;
+    throw httpError('This appointment can no longer be cancelled', 400);
   }
 
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   if (new Date(appointment.appointmentDate) < today) {
-    const error = new Error('This appointment is in the past');
-    error.statusCode = 400;
-    throw error;
+    throw httpError('This appointment is in the past', 400);
   }
 
   return prisma.appointment.update({
     where: { id: appointmentId },
-    data: { status: 'CANCELLED' },
+    data: {
+      status: 'CANCELLED',
+      cancelReason: 'Absence signalée par le patient',
+    },
   });
 }

@@ -1,5 +1,7 @@
 import prisma from '../../config/db.js';
 import { sendPrescriptionNotification } from '../../utils/push.util.js';
+import { writeAuditLog } from '../../config/dbContext.js';
+import { httpError } from '../../utils/dental.util.js';
 
 const PENICILLIN_KEYWORDS = ['amoxicilline', 'penicilline', 'pénicilline', 'augmentin', 'ampicilline'];
 const NSAID_KEYWORDS = ['ibuprofene', 'ibuprofène', 'ketoprofene', 'kétoprofène', 'diclofenac', 'aspirine'];
@@ -33,7 +35,7 @@ function detectServerAllergyConflicts(allergies, items) {
   return conflicts;
 }
 
-export async function createPrescription(data, requestingUser) {
+export async function createPrescription(data, actor, ipAddress) {
   const {
     patientId,
     clinicalSessionId,
@@ -44,25 +46,19 @@ export async function createPrescription(data, requestingUser) {
     notes,
   } = data;
 
-  const patient = await prisma.patient.findUnique({
-    where: { id: patientId },
+  const patient = await prisma.patient.findFirst({
+    where: { id: patientId, isArchived: false },
     include: { allergies: true },
   });
-
-  if (!patient) {
-    const error = new Error('Patient not found');
-    error.statusCode = 404;
-    throw error;
-  }
+  if (!patient) throw httpError('Patient not found', 404);
 
   if (clinicalSessionId) {
-    const session = await prisma.clinicalSession.findUnique({
-      where: { id: clinicalSessionId },
+    const session = await prisma.clinicalSession.findFirst({
+      where: { id: clinicalSessionId, isArchived: false },
     });
-    if (!session) {
-      const error = new Error('Clinical session not found');
-      error.statusCode = 404;
-      throw error;
+    if (!session) throw httpError('Clinical session not found', 404);
+    if (session.patientId !== patientId) {
+      throw httpError('Clinical session does not belong to specified patient', 400);
     }
   }
 
@@ -70,40 +66,51 @@ export async function createPrescription(data, requestingUser) {
   const conflicts = detectServerAllergyConflicts(patient.allergies || [], normalizedItems);
 
   if (conflicts.length > 0) {
-    if (!dentistConfirmedAllergyOverride || requestingUser?.role !== 'DENTIST') {
-      const error = new Error(
-        `Alerte allergie : ${conflicts.map((c) => c.allergySubstance).join(', ')}. Confirmation du Dentiste requise.`
+    if (!dentistConfirmedAllergyOverride || actor?.role !== 'DENTIST') {
+      throw httpError(
+        `Alerte allergie : ${conflicts.map((c) => c.allergySubstance).join(', ')}. Confirmation du Dentiste requise.`,
+        409
       );
-      error.statusCode = 409;
-      throw error;
     }
   }
 
-  const prescription = await prisma.prescription.create({
-    data: {
-      patientId,
-      clinicalSessionId: clinicalSessionId || null,
-      prescriber: requestingUser?.fullName || 'Dr. Amine Benali',
-      medicationsJson: normalizedItems,
-      careInstructions: careInstructions || notes || null,
-      allergyConflictsJson: conflicts,
-      dentistConfirmedOverride: Boolean(dentistConfirmedAllergyOverride),
-      confirmedBy: dentistConfirmedAllergyOverride ? requestingUser?.fullName : null,
-      confirmedAt: dentistConfirmedAllergyOverride ? new Date() : null,
-      status: 'READY',
-      notes: notes || null,
-    },
-    include: {
-      patient: {
-        select: {
-          id: true,
-          firstName: true,
-          surname: true,
-          dossierId: true,
-          fcmPushToken: true,
+  const prescription = await prisma.$transaction(async (tx) => {
+    const created = await tx.prescription.create({
+      data: {
+        patientId,
+        clinicalSessionId: clinicalSessionId || null,
+        prescriber: actor?.fullName || 'Dr. Amine Benali',
+        medicationsJson: normalizedItems,
+        careInstructions: careInstructions || notes || null,
+        allergyConflictsJson: conflicts,
+        dentistConfirmedOverride: Boolean(dentistConfirmedAllergyOverride),
+        confirmedBy: dentistConfirmedAllergyOverride ? actor?.fullName : null,
+        confirmedAt: dentistConfirmedAllergyOverride ? new Date() : null,
+        status: 'READY',
+        notes: notes || null,
+      },
+      include: {
+        patient: {
+          select: {
+            id: true,
+            firstName: true,
+            surname: true,
+            dossierId: true,
+            fcmPushToken: true,
+          },
         },
       },
-    },
+    });
+    await writeAuditLog(tx, {
+      actorId: actor.id,
+      actorRole: actor.role,
+      action: 'PRESCRIPTION_CREATED',
+      objectType: 'Prescription',
+      objectId: created.id,
+      afterJson: { patientId, clinicalSessionId },
+      ipAddress,
+    });
+    return created;
   });
 
   if (patient.fcmPushToken) {
@@ -142,15 +149,11 @@ export async function markPrescriptionPrinted(id) {
 
 export async function getMyPrescriptions(patientId) {
   return prisma.prescription.findMany({
-    where: { patientId },
+    where: { patientId, isArchived: false },
     orderBy: { issuedDate: 'desc' },
     include: {
       clinicalSession: {
-        select: {
-          id: true,
-          sessionDate: true,
-          workPerformed: true,
-        },
+        select: { id: true, sessionDate: true, workPerformed: true },
       },
     },
   });

@@ -838,6 +838,41 @@ Finance and aggregate reporting endpoints require a signed-in user. Cash reconci
 | `GET` | `/api/v1/reports/:reportKey?from=&to=` | Dentist | Read one allowlisted report; some reports return an explicit unavailable state when source data is absent. |
 | `POST` | `/api/v1/reports/builder` | Dentist | Run a validated aggregate report using allowlisted dimensions, measures, and chart types. |
 
-All amounts are integer Algerian dinars (DA). Report exports are generated in the desktop client as CSV or browser print output. No external recipient delivery is configured.
+## 18. Schema Redesign, Security & Admin Endpoints (2026-12-27)
+
+### 18.1 Authentication & Session Lifecycle (`/auth`)
+- `POST /api/v1/auth/staff/login` — Rate-limited + DB-backed lockout (`423 Locked` after `maxFailedAttempts`, default `5`, for `15` min). Returns short-lived `token` (`15m`), `refreshToken` (`7d`), `mustChangePassword`, `staff`, and `user`.
+- `POST /api/v1/auth/staff/refresh` — Rotates `refreshToken` and returns a new JWT.
+- `POST /api/v1/auth/staff/logout` — Revokes active `StaffSession` (`sid`) and logs `STAFF_LOGOUT`.
+- `POST /api/v1/auth/staff/change-password` — Changes password (enforces `minPasswordLength`, letter + digit), clears `mustChangePassword`, revokes prior sessions.
+- `POST /api/v1/auth/staff/reset-request` — Public; notifies `DENTIST` in `clinic_notification`.
+- `POST /api/v1/auth/patient/login` — Matches `(surname, firstName, telephone)` on `normalized_phone`; returns `409` if phone already belongs to a different patient.
+
+### 18.2 Admin, Security Policy, Backups & Notifications (`/admin`, `/system`, `/notifications`)
+- `GET /api/v1/admin/users`, `POST /api/v1/admin/users`, `PATCH /api/v1/admin/users/:id/status`, `POST /api/v1/admin/users/:id/reset-password`, `POST /api/v1/admin/users/:id/unlock` (`DENTIST` only)
+- `GET /api/v1/admin/permissions` (all staff), `PUT /api/v1/admin/permissions` (`DENTIST` only; rejects granting R2 zones to non-Dentist)
+- `GET /api/v1/admin/security-policy` (all staff), `PUT /api/v1/admin/security-policy` (`DENTIST` only), `GET /api/v1/admin/security/login-attempts` (`DENTIST` only)
+- `GET /api/v1/admin/audit-logs` (`DENTIST` only), `GET /api/v1/admin/backups`, `POST /api/v1/admin/backups` (`DENTIST` only)
+- `GET /api/v1/system/status`, `GET /api/v1/notifications`, `PATCH /api/v1/notifications/:id/read` (all staff)
+
+### 18.3 Patients, Duplicates, Anamnèse History & Oralia Consent (`/patients`)
+- `GET /api/v1/patients/duplicates?telephone=&surname=&firstName=&dateOfBirth=` — Duplicate candidate detection (same normalized phone or same name + DOB).
+- `POST /api/v1/patients` & `PATCH /api/v1/patients/:id` — Supports `fileNumber` (`P-XXXX`), `phoneShared`, `dateOfBirth`, `sex`, `address`, `commune`, `emergencyContactName`, `emergencyContactPhone`, `noSmartphone`. `POST` returns `duplicateCandidates[]`.
+- `PATCH /api/v1/patients/:id/archive` (`DENTIST`, `INFORMATICIENNE`) — Soft-archive (no hard delete; archived records return `404` on `GET /patients/:id`).
+- `PUT /api/v1/patients/:id/medical-alert` — Structured fields (`allergies[]`, `hasAnticoagulants`, `isPregnant`, per-item `*Controlled` booleans, `suspendedById`/`suspendedAt`); appends immutable row to `medical_alert_history`.
+- `GET /api/v1/patients/:id/medical-alert/history` (`DENTIST`, `INFORMATICIENNE`, `ASSISTANT`) — Full dated Anamnèse history.
+- `POST /api/v1/patients/:id/oralia-consent` & `GET /api/v1/patients/:id/oralia-consent` — Records or withdraws Oralia mobile sync consent.
+
+### 18.4 Treatments, Sessions, Closures, Broadcasts & Derived Balances
+- **Derived Balances:** `totalPaidDA` and `remainingBalanceDA` are derived from `Payment` minus approved reversals via SQL view `v_treatment_plan_balance` (and `v_patient_balance_lookup` for Receptionist). `GET /api/v1/payments/patient/:patientId` also returns `planBalances[]`.
+- `GET /api/v1/payments/codes` — Returns `payment_code` lookup rows (`V1=1000`, `V2=2000`, `V5=5000`, `V10=10000`, `V40=40000`).
+- `POST /api/v1/treatments`, `POST /api/v1/treatments/:id/items`, `PATCH /api/v1/treatments/items/:itemId`, `PATCH /api/v1/treatments/:id/archive` — Supports `sessionsPlanned`, `sessionsDone`, `items[]` with validated FDI tooth codes (`11–48`, `51–85`).
+- `POST /api/v1/sessions` & `PATCH /api/v1/sessions/:id/archive` — Supports optional `toothFdi` (FDI validated). `GET /api/v1/sessions/patient/:patientId` restricts clinical notes away from `RECEPTIONIST` (`403`).
+- `GET /api/v1/closures`, `POST /api/v1/closures`, `PATCH /api/v1/closures/:id` — Manages weekly (`Friday`/`Sunday`) and date-range leave closures.
+- `POST /api/v1/appointments/staff` — Accepts `isEmergency` and `rescheduledFromId`; rejects closed days and non-emergency slot collisions.
+- `PATCH /api/v1/appointments/:id/status` & `PATCH /api/v1/queue/:id/status` — Restricted to `DENTIST`, `INFORMATICIENNE`, `RECEPTIONIST` (`ASSISTANT` is read-only, receives `403`).
+- `POST /api/v1/broadcasts` — Uses `BroadcastType` enum (`Congés annuels`, `Fermeture exceptionnelle`, `Horaires spéciaux`, `Conseil santé`, `FAQ`, accepting legacy aliases) plus `blocksAgenda` and `createdById`.
+- **Socket.io Auth:** Requires JWT in `socket.handshake.auth.token` (or `Authorization: Bearer ...`). Rooms (`clinic_staff`, `role_<ROLE>`, `patient_<id>`) are assigned from verified JWT identity.
+
 
 

@@ -1,17 +1,17 @@
 import prisma from '../../config/db.js';
+import { withDbRole } from '../../config/dbContext.js';
 
-export async function getDailySummary(dateStr, userRole) {
-  const targetDate = dateStr ? new Date(dateStr) : new Date();
-  const startOfDay = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate(), 0, 0, 0);
-  const endOfDay = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate(), 23, 59, 59, 999);
+export async function getDailySummary(dateStr, requestingUser) {
+  const targetDate = dateStr ? new Date(`${dateStr}T00:00:00.000Z`) : new Date();
+  const dayStr = targetDate.toISOString().slice(0, 10);
+  const startOfDay = new Date(`${dayStr}T00:00:00.000Z`);
+  const nextDay = new Date(startOfDay);
+  nextDay.setUTCDate(nextDay.getUTCDate() + 1);
 
-  // 1. Fetch appointments for target date
   const appointments = await prisma.appointment.findMany({
     where: {
-      appointmentDate: {
-        gte: startOfDay,
-        lte: endOfDay,
-      },
+      isArchived: false,
+      appointmentDate: { gte: startOfDay, lt: nextDay },
     },
   });
 
@@ -21,41 +21,25 @@ export async function getDailySummary(dateStr, userRole) {
   const cancelledCount = appointments.filter((a) => a.status === 'CANCELLED').length;
   const activeAppointments = totalBooked - cancelledCount;
 
-  // C10: No-show rate (%) vs ~25% baseline
-  const noShowRate = activeAppointments > 0
-    ? Math.round((noShowCount / activeAppointments) * 100 * 10) / 10
-    : 0;
-
-  // C7: New Patient Share vs 40% target
-  const newPatientSlots = appointments.filter(
-    (a) => a.isNewPatientSlot && a.status !== 'CANCELLED'
-  ).length;
-
+  const noShowRate = activeAppointments > 0 ? Math.round((noShowCount / activeAppointments) * 1000) / 10 : 0;
+  const newPatientSlots = appointments.filter((a) => a.isNewPatientSlot && a.status !== 'CANCELLED').length;
   const existingPatientSlots = activeAppointments - newPatientSlots;
+  const newPatientPercentage = activeAppointments > 0 ? Math.round((newPatientSlots / activeAppointments) * 1000) / 10 : 0;
 
-  const newPatientPercentage = activeAppointments > 0
-    ? Math.round((newPatientSlots / activeAppointments) * 100 * 10) / 10
-    : 0;
-
-  // 2. Queue metrics for today
   const queueItems = await prisma.waitingQueueItem.findMany({
     where: {
-      queueDate: {
-        gte: startOfDay,
-        lte: endOfDay,
-      },
+      isArchived: false,
+      queueDate: { gte: startOfDay, lt: nextDay },
     },
   });
 
   const totalPatientsSeen = queueItems.filter((q) => q.status === 'DONE').length;
   const emergenciesHandled = queueItems.filter((q) => q.isEmergency).length;
-
-  // Estimated time gained from stepped out live tracking (avg 15-20 min saved per callback)
   const callbacksCount = queueItems.filter((q) => q.calledBackAt !== null).length;
   const estimatedTimeGainedMins = callbacksCount * 18;
 
   const summary = {
-    date: startOfDay.toISOString().split('T')[0],
+    date: dayStr,
     appointments: {
       totalBooked,
       completed: completedCount,
@@ -81,20 +65,14 @@ export async function getDailySummary(dateStr, userRole) {
     },
   };
 
-  // C1: Strict Privacy / RBAC — Financial summaries included ONLY for DENTIST
-  if (userRole === 'DENTIST') {
-    const payments = await prisma.payment.findMany({
-      where: {
-        paymentDate: {
-          gte: startOfDay,
-          lte: endOfDay,
-        },
-      },
-      select: { amountPaidDA: true },
-    });
-
+  if (requestingUser?.role === 'DENTIST' && requestingUser?.canViewTotals !== false) {
+    const payments = await withDbRole('DENTIST', (tx) =>
+      tx.payment.findMany({
+        where: { paymentDate: { gte: new Date(`${dayStr}T00:00:00+01:00`), lt: new Date(`${nextDay.toISOString().slice(0, 10)}T00:00:00+01:00`) } },
+        select: { amountPaidDA: true },
+      })
+    );
     const totalRevenueTodayDA = payments.reduce((sum, p) => sum + p.amountPaidDA, 0);
-
     summary.financials = {
       totalRevenueTodayDA,
       transactionsCount: payments.length,
@@ -103,4 +81,3 @@ export async function getDailySummary(dateStr, userRole) {
 
   return summary;
 }
-

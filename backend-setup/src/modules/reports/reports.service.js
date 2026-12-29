@@ -17,16 +17,48 @@ export async function getReport(reportKey, range = {}) {
   const period = { from: range.to && !range.from ? `${range.to.slice(0, 7)}-01` : (range.from ?? defaults.from), to: range.from && !range.to ? range.from : (range.to ?? defaults.to) };
   if (period.from > period.to) throw Object.assign(new Error('La période de début doit précéder la période de fin.'), { statusCode: 400 });
   const dates = bounds(period.from, period.to);
-  if (['demographics', 'satisfaction', 'lab-stock'].includes(reportKey)) {
+  if (['satisfaction', 'lab-stock'].includes(reportKey)) {
     const messages = {
-      demographics: 'Les profils patients ne contiennent pas encore de date de naissance ni de commune.',
       satisfaction: 'Aucune source de réponses de satisfaction ou de NPS n’est configurée.',
       'lab-stock': 'Les délais laboratoire et les seuils de surveillance du stock ne sont pas disponibles dans les données actuelles.',
     };
     return { reportKey, period, ...unavailable(messages[reportKey]) };
   }
+  if (reportKey === 'demographics') {
+    const patients = await prisma.patient.findMany({
+      where: { isArchived: false },
+      select: { sex: true, commune: true, dateOfBirth: true },
+    });
+    const bySex = { M: 0, F: 0, UNSPECIFIED: 0 };
+    const byCommune = new Map();
+    const nowYear = new Date().getUTCFullYear();
+    const ageBands = { '0-17': 0, '18-35': 0, '36-55': 0, '56+': 0, UNKNOWN: 0 };
+    for (const p of patients) {
+      bySex[p.sex || 'UNSPECIFIED'] += 1;
+      const comm = p.commune?.trim() || 'Non renseignée';
+      byCommune.set(comm, (byCommune.get(comm) ?? 0) + 1);
+      if (!p.dateOfBirth) {
+        ageBands.UNKNOWN += 1;
+      } else {
+        const age = nowYear - new Date(p.dateOfBirth).getUTCFullYear();
+        if (age < 18) ageBands['0-17'] += 1;
+        else if (age <= 35) ageBands['18-35'] += 1;
+        else if (age <= 55) ageBands['36-55'] += 1;
+        else ageBands['56+'] += 1;
+      }
+    }
+    return {
+      reportKey,
+      period,
+      available: true,
+      totalPatients: patients.length,
+      bySex,
+      ageBands,
+      rows: [...byCommune.entries()].map(([commune, count]) => ({ commune, count })),
+    };
+  }
   if (reportKey === 'receivables') {
-    return { reportKey, period, available: true, ...(await paymentsService.getReceivables()) };
+    return { reportKey, period, available: true, ...(await paymentsService.getReceivables({ role: 'DENTIST', id: null })) };
   }
   if (reportKey === 'estimates') {
     const estimates = await plansService.getEstimates({ from: period.from, to: period.to });

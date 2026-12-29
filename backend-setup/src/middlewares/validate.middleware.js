@@ -1,9 +1,8 @@
+import { z } from 'zod';
+
 /**
  * Zod request body validation middleware.
- * 
- * Usage: validate(zodSchema)
- * Validates req.body against the provided Zod schema.
- * Returns 400 with detailed error messages on validation failure.
+ * Strips unknown properties when schemas are strict or object-defined.
  */
 export function validate(schema) {
   return (req, res, next) => {
@@ -16,7 +15,7 @@ export function validate(schema) {
       return res.status(400).json({ error: 'Validation failed', details: errors });
     }
     req.body = result.data;
-    next();
+    return next();
   };
 }
 
@@ -39,7 +38,7 @@ export function validateQuery(schema) {
     } catch {
       // Ignore if properties are getter-only in Express 5
     }
-    next();
+    return next();
   };
 }
 
@@ -62,6 +61,9 @@ export function validateParams(schema) {
     } catch {
       // Ignore if properties are getter-only in Express 5
     }
-    next();
+    return next();
   };
 }
+
+export const uuidParam = (paramName = 'id') =>
+  validateParams(z.object({ [paramName]: z.string().uuid(`Invalid ${paramName}`) }));

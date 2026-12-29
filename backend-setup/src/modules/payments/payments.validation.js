@@ -6,7 +6,7 @@ export const createPaymentSchema = z
     treatmentPlanId: z.string().uuid(),
     clinicalSessionId: z.string().uuid().optional().nullable(),
     amountPaidDA: z.number().int().positive().optional().nullable(),
-    codedNote: z.string().optional().nullable(),
+    codedNote: z.string().trim().max(32).optional().nullable(),
     paymentMethod: z.enum(['CASH', 'BARIDI_MOB']).default('CASH'),
   })
   .refine(
@@ -19,13 +19,18 @@ export const createPaymentSchema = z
 
 export const paymentTotalsQuery = z.object({
   period: z.enum(['daily', 'weekly', 'monthly']).default('daily'),
-  date: z.string().optional(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format (expected YYYY-MM-DD)').optional(),
 });
 
-export const cancellationRequestSchema = z.object({ reason: z.string().trim().min(1).max(500) });
+export const cancellationRequestSchema = z.object({
+  reason: z.string().trim().min(1).max(500),
+});
+
 export const cancellationReviewSchema = z.object({
   status: z.enum(['APPROVED', 'REJECTED']),
   reason: z.string().trim().min(1).max(500),
 });
-export const receiptArchiveQuery = z.object({ search: z.string().trim().max(120).optional().default('') });
 
+export const receiptArchiveQuery = z.object({
+  search: z.string().trim().max(120).optional().default(''),
+});

@@ -62,32 +62,190 @@ enum PaymentMethod {
   BARIDI_MOB        // Planned future payment method
 }
 
+enum PatientSex {
+  M
+  F
+}
+
+enum TreatmentItemStatus {
+  PLANNED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum ClosureType {
+  WEEKLY_RULE
+  ONE_OFF_LEAVE
+  PUBLIC_HOLIDAY
+}
+
+enum BroadcastType {
+  CONGES_ANNUELS           @map("Congés annuels")
+  FERMETURE_EXCEPTIONNELLE @map("Fermeture exceptionnelle")
+  HORAIRES_SPECIAUX        @map("Horaires spéciaux")
+  CONSEIL_SANTE            @map("Conseil santé")
+  FAQ                      @map("FAQ")
+}
+
+enum LoginOutcome {
+  SUCCESS
+  FAILED
+  LOCKED
+}
+
+enum BackupStatus {
+  STARTED
+  COMPLETED
+  FAILED
+}
+
 // ==========================================
 // 2. STAFF & ROLE-BASED ACCESS (C1)
 // ==========================================
 
 model StaffUser {
-  id           String    @id @default(uuid())
-  fullName     String
-  username     String    @unique
-  passwordHash String
-  role         StaffRole
-  pcStation    String?   // e.g., "PC_1_INFORMATICIENNE" or "PC_2_RECEPTIONIST"
-  isActive     Boolean   @default(true)
-  createdAt    DateTime  @default(now())
+  id                  String    @id @default(uuid())
+  fullName            String
+  username            String    @unique
+  passwordHash        String
+  role                StaffRole
+  pcStation           String?   // e.g., "PC_1_INFORMATICIENNE" or "PC_2_RECEPTIONIST"
+  isActive            Boolean   @default(true)
+  canViewTotals       Boolean   @default(false) @map("can_view_totals")
+  failedLoginAttempts Int       @default(0) @map("failed_login_attempts")
+  lockedUntil         DateTime? @map("locked_until")
+  mustChangePassword  Boolean   @default(false) @map("must_change_password")
+  lastLoginAt         DateTime? @map("last_login_at")
+  passwordChangedAt   DateTime? @map("password_changed_at")
+  createdAt           DateTime  @default(now())
 
-  // Audit relations
-  recordedSessions ClinicalSession[]
-  recordedPayments Payment[]
-  recordedAlerts   MedicalAlert[]
-  cancellationRequestsMade PaymentCancellationRequest[] @relation("CancellationRequester")
+  // Audit & operational relations
+  recordedSessions             ClinicalSession[]
+  recordedPayments             Payment[]                    @relation("PaymentRecorder")
+  requestedPaymentReversals    Payment[]                    @relation("PaymentReversalRequester")
+  approvedPaymentReversals     Payment[]                    @relation("PaymentReversalApprover")
+  recordedAlerts               MedicalAlert[]               @relation("AlertRecorder")
+  suspendedAlerts              MedicalAlert[]               @relation("AlertSuspender")
+  alertHistoryEntries          MedicalAlertHistory[]
+  cancelledAppointments        Appointment[]                @relation("AppointmentCanceller")
+  closuresCreated              ClinicClosure[]
+  broadcastsCreated            ClinicBroadcast[]
+  oraliaConsentsRecorded       OraliaConsent[]
+  cancellationRequestsMade     PaymentCancellationRequest[] @relation("CancellationRequester")
   cancellationRequestsReviewed PaymentCancellationRequest[] @relation("CancellationReviewer")
-  cashCountsDeclared CashSession[] @relation("CashCountDeclarer")
-  cashSessionsClosed CashSession[] @relation("CashCloser")
-  expensesRecorded Expense[] @relation("ExpenseRecorder")
-  expensesVoided Expense[] @relation("ExpenseVoider")
-  estimatesCreated TreatmentEstimate[] @relation("EstimateAuthor")
-  careSheetsPrepared CareSheet[]
+  cashCountsDeclared           CashSession[]                @relation("CashCountDeclarer")
+  cashSessionsClosed           CashSession[]                @relation("CashCloser")
+  expensesRecorded             Expense[]                    @relation("ExpenseRecorder")
+  expensesVoided               Expense[]                    @relation("ExpenseVoider")
+  estimatesCreated             TreatmentEstimate[]          @relation("EstimateAuthor")
+  careSheetsPrepared           CareSheet[]
+  sessions                     StaffSession[]
+  loginAttempts                LoginAttempt[]
+  auditLogs                    AuditLog[]
+  backupsTriggered             BackupLog[]
+}
+
+model StaffSession {
+  id               String    @id @default(uuid())
+  staffUserId      String    @map("staff_user_id")
+  staffUser        StaffUser @relation(fields: [staffUserId], references: [id], onDelete: Restrict)
+  refreshTokenHash String    @unique @map("refresh_token_hash")
+  expiresAt        DateTime  @map("expires_at")
+  revokedAt        DateTime? @map("revoked_at")
+  ipAddress        String?   @map("ip_address")
+  userAgent        String?   @map("user_agent")
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  @@index([staffUserId, revokedAt])
+  @@map("staff_session")
+}
+
+model LoginAttempt {
+  id          String       @id @default(uuid())
+  staffUserId String?      @map("staff_user_id")
+  staffUser   StaffUser?   @relation(fields: [staffUserId], references: [id], onDelete: SetNull)
+  username    String
+  station     String?
+  outcome     LoginOutcome
+  detail      String?
+  ipAddress   String?      @map("ip_address")
+  createdAt   DateTime     @default(now()) @map("created_at")
+
+  @@index([username, createdAt(sort: Desc)])
+  @@map("login_attempt")
+}
+
+model SecurityPolicy {
+  id                  String   @id @default("default")
+  idleLockMinutes     Int      @default(5) @map("idle_lock_minutes")
+  maxFailedAttempts   Int      @default(5) @map("max_failed_attempts")
+  lockDurationMinutes Int      @default(15) @map("lock_duration_minutes")
+  minPasswordLength   Int      @default(12) @map("min_password_length")
+  updatedById         String?  @map("updated_by_id")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  @@map("security_policy")
+}
+
+model RolePermission {
+  role        StaffRole
+  zone        String
+  allowed     Boolean   @default(false)
+  updatedById String?   @map("updated_by_id")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@id([role, zone])
+  @@map("role_permission")
+}
+
+model ClinicNotification {
+  id           String     @id @default(uuid())
+  targetRole   StaffRole? @map("target_role")
+  targetUserId String?    @map("target_user_id")
+  title        String
+  body         String
+  type         String
+  isRead       Boolean    @default(false) @map("is_read")
+  createdAt    DateTime   @default(now()) @map("created_at")
+
+  @@index([targetRole, isRead, createdAt(sort: Desc)])
+  @@map("clinic_notification")
+}
+
+model AuditLog {
+  id         String     @id @default(uuid())
+  actorId    String?    @map("actor_id")
+  actor      StaffUser? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  actorRole  String     @map("actor_role")
+  action     String
+  objectType String     @map("object_type")
+  objectId   String     @map("object_id")
+  beforeJson Json?      @map("before_json")
+  afterJson  Json?      @map("after_json")
+  ipAddress  String?    @map("ip_address")
+  createdAt  DateTime   @default(now()) @map("created_at")
+
+  @@index([objectType, objectId, createdAt(sort: Desc)])
+  @@index([actorId, createdAt(sort: Desc)])
+  @@map("audit_log")
+}
+
+model BackupLog {
+  id             String       @id @default(uuid())
+  backupType     String       @map("backup_type")
+  status         BackupStatus @default(STARTED)
+  filePath       String?      @map("file_path")
+  sizeBytes      BigInt?      @map("size_bytes")
+  checksumSha256 String?      @map("checksum_sha256")
+  startedAt      DateTime     @default(now()) @map("started_at")
+  completedAt    DateTime?    @map("completed_at")
+  triggeredById  String?      @map("triggered_by_id")
+  triggeredBy    StaffUser?   @relation(fields: [triggeredById], references: [id], onDelete: SetNull)
+  notes          String?
+
+  @@index([startedAt(sort: Desc)])
+  @@map("backup_log")
 }
 
 // ==========================================
@@ -100,74 +258,143 @@ enum PatientStatus {
 }
 
 model Patient {
-  id                  String        @id @default(uuid())
-  dossierId           String?       @unique
-  surname             String        // Nom (Required per C3)
-  firstName           String        // Prénom (Required per C3)
-  telephone           String        @unique // Téléphone (Strictly important for callbacks & auth)
-  birthDate           DateTime?     @db.Date
-  gender              String?
-  address             String?
-  commune             String?
-  profession          String?
-  status              PatientStatus @default(ACTIVE)
-  oraliaConsent       Boolean       @default(false)
-  
+  id                    String        @id @default(uuid())
+  dossierId             String?       @unique
+  fileNumber            String?       @unique @map("file_number")
+  surname               String        // Nom (Required per C3)
+  firstName             String        // Prénom (Required per C3)
+  telephone             String        // Téléphone (Non-unique: family/shared numbers allowed)
+  normalizedPhone       String?       @map("normalized_phone")
+  phoneShared           Boolean       @default(false) @map("phone_shared")
+  birthDate             DateTime?     @db.Date
+  dateOfBirth           DateTime?     @db.Date @map("date_of_birth")
+  gender                String?
+  sex                   PatientSex?
+  address               String?
+  commune               String?
+  profession            String?
+  status                PatientStatus @default(ACTIVE)
+  oraliaConsent         Boolean       @default(false)
+  emergencyContactName  String?       @map("emergency_contact_name")
+  emergencyContactPhone String?       @map("emergency_contact_phone")
+  noSmartphone          Boolean       @default(false) @map("no_smartphone")
   // C7: Tracks New vs Existing status for the 40% New-Patient Target
-  isNewPatient        Boolean  @default(true) // Flips to false after 1st treatment starts
-  hasRiskAlert        Boolean  @default(false) // Quick flag for "Patients à risque"
-  
+  isNewPatient          Boolean     @default(true) // Flips to false after 1st treatment starts
+  hasRiskAlert          Boolean     @default(false) // Quick flag for "Patients à risque"
+
   // Mobile App Auth & Push Notifications (C8, C9)
-  fcmPushToken        String?  // For live queue callbacks & anti-no-show reminders
-  appAccountActivated Boolean  @default(false)
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
+  fcmPushToken          String?     // For live queue callbacks & anti-no-show reminders
+  appAccountActivated   Boolean     @default(false)
+
+  // Soft delete / Archive
+  isArchived            Boolean     @default(false) @map("is_archived")
+  archivedAt            DateTime?   @map("archived_at")
+  archivedById          String?     @map("archived_by_id")
+
+  createdAt             DateTime    @default(now())
+  updatedAt             DateTime    @updatedAt
 
   // Relations
-  medicalAlert        MedicalAlert?
-  allergies           PatientAllergy[]
-  odontogramTeeth     PatientToothRecord[]
-  perioSites          PatientPerioSite[]
-  imagingItems        PatientImaging[]
-  documents           PatientDocument[]
-  communications      PatientCommunication[]
-  notesTasks          PatientNoteTask[]
-  familyLinks         PatientFamilyLink[] @relation("PatientFamilyOwner")
-  linkedFromFamily    PatientFamilyLink[] @relation("PatientFamilyTarget")
-  treatmentPlans      TreatmentPlan[]
-  appointments        Appointment[]
-  queueEntries        WaitingQueueItem[]
-  clinicalSessions    ClinicalSession[]
-  payments            Payment[]
-  prescriptions       Prescription[]
-  estimates           TreatmentEstimate[]
-  careSheets          CareSheet[]
+  medicalAlert          MedicalAlert?
+  medicalAlertHistory   MedicalAlertHistory[]
+  allergies             PatientAllergy[]
+  odontogramTeeth       PatientToothRecord[]
+  perioSites            PatientPerioSite[]
+  imagingItems          PatientImaging[]
+  documents             PatientDocument[]
+  communications        PatientCommunication[]
+  notesTasks            PatientNoteTask[]
+  familyLinks           PatientFamilyLink[] @relation("PatientFamilyOwner")
+  linkedFromFamily      PatientFamilyLink[] @relation("PatientFamilyTarget")
+  treatmentPlans        TreatmentPlan[]
+  appointments          Appointment[]
+  queueEntries          WaitingQueueItem[]
+  clinicalSessions      ClinicalSession[]
+  payments              Payment[]
+  prescriptions         Prescription[]
+  estimates             TreatmentEstimate[]
+  careSheets            CareSheet[]
+  oraliaConsents        OraliaConsent[]
 
   @@index([telephone])
+  @@index([normalizedPhone])
   @@index([surname, firstName])
+  @@index([isArchived])
 }
 
 // C6: Medical History (L'Anamnèse) for "Patients à risque"
 model MedicalAlert {
-  id                     String   @id @default(uuid())
-  patientId              String   @unique
-  patient                Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
-  
-  hasHeartProblem        Boolean  @default(false) // "Hurt/Heart problems"
-  hasDiabetes            Boolean  @default(false) // Diabète
-  hasHighBloodPressure   Boolean  @default(false) // Hypertension
-  hasBleedingDisorder    Boolean  @default(false)
-  isPregnant             Boolean  @default(false)
-  currentMedications     String?
-  otherConditions        String?  // Free-text notes entered by informaticienne
-  
+  id                       String     @id @default(uuid())
+  patientId                String     @unique
+  patient                  Patient    @relation(fields: [patientId], references: [id], onDelete: Restrict)
+
+  hasHeartProblem          Boolean    @default(false) // "Hurt/Heart problems"
+  heartControlled          Boolean?   @map("heart_controlled")
+  hasDiabetes              Boolean    @default(false) // Diabète
+  diabetesControlled       Boolean?   @map("diabetes_controlled")
+  hasHighBloodPressure     Boolean    @default(false) // Hypertension
+  hypertensionControlled   Boolean?   @map("hypertension_controlled")
+  hasBleedingDisorder      Boolean    @default(false)
+  allergies                String[]   @default([])
+  allergiesControlled      Boolean?   @map("allergies_controlled")
+  hasAnticoagulants        Boolean    @default(false) @map("has_anticoagulants")
+  anticoagulantsControlled Boolean?   @map("anticoagulants_controlled")
+  isPregnant               Boolean    @default(false) @map("is_pregnant")
+  pregnancyControlled      Boolean?   @map("pregnancy_controlled")
+  currentMedications       String?
+  otherConditions          String?    // Free-text notes entered by informaticienne
+  otherControlled          Boolean?   @map("other_controlled")
   // Dentist may refuse to work until the condition is controlled
-  isTreatmentSuspended   Boolean  @default(false)
-  suspensionReason       String?
-  
-  enteredById            String
-  enteredBy              StaffUser @relation(fields: [enteredById], references: [id])
-  updatedAt              DateTime  @updatedAt
+  isTreatmentSuspended     Boolean    @default(false)
+  suspensionReason         String?
+  suspendedById            String?    @map("suspended_by_id")
+  suspendedBy              StaffUser? @relation("AlertSuspender", fields: [suspendedById], references: [id], onDelete: SetNull)
+  suspendedAt              DateTime?  @map("suspended_at")
+
+  enteredById              String
+  enteredBy                StaffUser  @relation("AlertRecorder", fields: [enteredById], references: [id], onDelete: Restrict)
+  isArchived               Boolean    @default(false) @map("is_archived")
+  archivedAt               DateTime?  @map("archived_at")
+  archivedById             String?    @map("archived_by_id")
+  updatedAt                DateTime   @updatedAt
+
+  history                  MedicalAlertHistory[]
+}
+
+model MedicalAlertHistory {
+  id                       String       @id @default(uuid())
+  medicalAlertId           String       @map("medical_alert_id")
+  medicalAlert             MedicalAlert @relation(fields: [medicalAlertId], references: [id], onDelete: Restrict)
+  patientId                String       @map("patient_id")
+  patient                  Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+
+  hasHeartProblem          Boolean      @default(false) @map("has_heart_problem")
+  heartControlled          Boolean?     @map("heart_controlled")
+  hasDiabetes              Boolean      @default(false) @map("has_diabetes")
+  diabetesControlled       Boolean?     @map("diabetes_controlled")
+  hasHighBloodPressure     Boolean      @default(false) @map("has_high_blood_pressure")
+  hypertensionControlled   Boolean?     @map("hypertension_controlled")
+  allergies                String[]     @default([])
+  allergiesControlled      Boolean?     @map("allergies_controlled")
+  hasAnticoagulants        Boolean      @default(false) @map("has_anticoagulants")
+  anticoagulantsControlled Boolean?     @map("anticoagulants_controlled")
+  isPregnant               Boolean      @default(false) @map("is_pregnant")
+  pregnancyControlled      Boolean?     @map("pregnancy_controlled")
+  otherConditions          String?      @map("other_conditions")
+  otherControlled          Boolean?     @map("other_controlled")
+  isTreatmentSuspended     Boolean      @default(false) @map("is_treatment_suspended")
+  suspensionReason         String?      @map("suspension_reason")
+  suspendedById            String?      @map("suspended_by_id")
+  suspendedAt              DateTime?    @map("suspended_at")
+
+  recordedById             String       @map("recorded_by_id")
+  recordedBy               StaffUser    @relation(fields: [recordedById], references: [id], onDelete: Restrict)
+  changeNote               String?      @map("change_note")
+  recordedAt               DateTime     @default(now()) @map("recorded_at")
+
+  @@index([patientId, recordedAt(sort: Desc)])
+  @@index([medicalAlertId, recordedAt(sort: Desc)])
+  @@map("medical_alert_history")
 }
 
 model PatientAllergy {
@@ -282,65 +509,114 @@ model PatientFamilyLink {
 }
 
 // ==========================================
-// 4. TREATMENT PLANS & INSTALMENT BALANCES (C5)
+// 4. TREATMENT PLANS & ITEMS (C5)
 // ==========================================
 
 model TreatmentPlan {
-  id                  String       @id @default(uuid())
-  patientId           String
-  patient             Patient      @relation(fields: [patientId], references: [id], onDelete: Cascade)
-  
-  workCategory        WorkCategory
+  id                 String       @id @default(uuid())
+  patientId          String
+  patient            Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+
+  workCategory       WorkCategory
   // Captures oral negotiation (e.g., declined fixed prosthesis -> agreed on removable or extraction)
-  oralProposalNotes   String?
-  progressSummary     String?      // e.g., "Séance 2 sur 5"
-  
-  // C5: Financial Tracking (Price of work minus what was paid = Remaining Balance)
-  totalPriceDA        Int          // Total agreed price in Algerian Dinars (DA)
-  totalPaidDA         Int          @default(0) // Updated automatically on Payment insert
-  remainingBalanceDA  Int          // Derived: totalPriceDA - totalPaidDA
-  
-  isCompleted         Boolean      @default(false)
-  startDate           DateTime     @default(now())
-  updatedAt           DateTime     @updatedAt
+  oralProposalNotes  String?
+  progressSummary    String?      // e.g., "Séance 2 sur 5"
+  sessionsPlanned    Int          @default(1) @map("sessions_planned")
+  sessionsDone       Int          @default(0) @map("sessions_done")
 
-  sessions            ClinicalSession[]
-  payments            Payment[]
-  appointments        Appointment[]
+  // C5: Agreed price is stored; paid/remaining are derived from Payment ledger (two-step deprecation on legacy columns)
+  totalPriceDA       Int          // Total agreed price in Algerian Dinars (DA)
+  totalPaidDA        Int?         @default(0) // DEPRECATED: Phase 2 drop pending; derived via v_treatment_plan_balance
+  remainingBalanceDA Int?         // DEPRECATED: Phase 2 drop pending; derived via v_treatment_plan_balance
 
-  @@index([patientId, isCompleted])
+  isCompleted        Boolean      @default(false)
+  isArchived         Boolean      @default(false) @map("is_archived")
+  archivedAt         DateTime?    @map("archived_at")
+  archivedById       String?      @map("archived_by_id")
+  startDate          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  items              TreatmentPlanItem[]
+  sessions           ClinicalSession[]
+  payments           Payment[]
+  appointments       Appointment[]
+
+  @@index([patientId, isCompleted, isArchived])
+}
+
+model TreatmentPlanItem {
+  id              String              @id @default(uuid())
+  treatmentPlanId String              @map("treatment_plan_id")
+  treatmentPlan   TreatmentPlan       @relation(fields: [treatmentPlanId], references: [id], onDelete: Restrict)
+  clinicActId     String?             @map("clinic_act_id")
+  clinicAct       ClinicAct?          @relation(fields: [clinicActId], references: [id], onDelete: SetNull)
+  actName         String              @map("act_name")
+  toothFdi        Int?                @map("tooth_fdi") // Validated FDI 11-48, 51-85 via DB CHECK & Zod
+  priceDa         Int                 @map("price_da")
+  status          TreatmentItemStatus @default(PLANNED)
+  sortOrder       Int                 @default(0) @map("sort_order")
+  createdAt       DateTime            @default(now()) @map("created_at")
+  updatedAt       DateTime            @updatedAt @map("updated_at")
+
+  @@index([treatmentPlanId, sortOrder])
+  @@map("treatment_plan_item")
 }
 
 // ==========================================
-// 5. APPOINTMENTS & 40% QUOTA SCHEDULER (C3, C7, C10)
+// 5. APPOINTMENTS & CLOSURES (C3, C7, C10)
 // ==========================================
 
 model Appointment {
-  id                  String            @id @default(uuid())
-  patientId           String
-  patient             Patient           @relation(fields: [patientId], references: [id], onDelete: Cascade)
-  treatmentPlanId     String?
-  treatmentPlan       TreatmentPlan?    @relation(fields: [treatmentPlanId], references: [id])
+  id                String            @id @default(uuid())
+  patientId         String
+  patient           Patient           @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  treatmentPlanId   String?
+  treatmentPlan     TreatmentPlan?    @relation(fields: [treatmentPlanId], references: [id], onDelete: SetNull)
 
-  // C3: Decided by the dentist (1 day to 1 month out); no automation, no double-booking
-  appointmentDate     DateTime          @db.Date // Date of the visit (Fridays & Sundays blocked in app logic)
-  shift               DayShift          @default(MORNING_4H)
-  exactSlotTime       DateTime?         // Optional specific time slot (strictly unique to prevent double-booking)
-  
+  // C3: Decided by the dentist (1 day to 1 month out); no automation, partial unique index prevents non-emergency double-booking
+  appointmentDate   DateTime          @db.Date
+  shift             DayShift          @default(MORNING_4H)
+  exactSlotTime     DateTime?
+  isEmergency       Boolean           @default(false) @map("is_emergency")
+
   // C7: Snapshot of whether this booking counts toward the 40% New-Patient daily target
-  isNewPatientSlot    Boolean           @default(false)
-  progressNote        String?           // "Progress" field required on appointment record (C3)
-  status              AppointmentStatus @default(BOOKED)
-  
+  isNewPatientSlot  Boolean           @default(false)
+  progressNote      String?
+  status            AppointmentStatus @default(BOOKED)
+  cancelReason      String?           @map("cancel_reason")
+  cancelledById     String?           @map("cancelled_by_id")
+  cancelledBy       StaffUser?        @relation("AppointmentCanceller", fields: [cancelledById], references: [id], onDelete: SetNull)
+  rescheduledFromId String?           @map("rescheduled_from_id")
+  rescheduledFrom   Appointment?      @relation("AppointmentReschedule", fields: [rescheduledFromId], references: [id], onDelete: SetNull)
+  rescheduledTo     Appointment[]     @relation("AppointmentReschedule")
+
   // Mobile App Reminders (Combating the 25% No-Show rate)
-  reminder24hSent     Boolean           @default(false)
-  createdAt           DateTime          @default(now())
+  reminder24hSent   Boolean           @default(false)
+  isArchived        Boolean           @default(false) @map("is_archived")
+  archivedAt        DateTime?         @map("archived_at")
+  archivedById      String?           @map("archived_by_id")
+  createdAt         DateTime          @default(now())
 
-  queueItem           WaitingQueueItem?
+  queueItem         WaitingQueueItem?
 
-  // Enforce "No Double-Booking" rule when an exact time slot is assigned
-  @@unique([appointmentDate, exactSlotTime])
   @@index([appointmentDate, isNewPatientSlot, status])
+  @@index([isArchived])
+}
+
+model ClinicClosure {
+  id          String      @id @default(uuid())
+  closureType ClosureType @map("closure_type")
+  dayOfWeek   Int?        @map("day_of_week") // 0 = Sunday, 5 = Friday
+  startDate   DateTime?   @db.Date @map("start_date")
+  endDate     DateTime?   @db.Date @map("end_date")
+  reason      String
+  isActive    Boolean     @default(true) @map("is_active")
+  createdById String?     @map("created_by_id")
+  createdBy   StaffUser?  @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime    @default(now()) @map("created_at")
+
+  @@index([closureType, isActive])
+  @@map("clinic_closure")
 }
 
 // ==========================================
@@ -348,27 +624,30 @@ model Appointment {
 // ==========================================
 
 model WaitingQueueItem {
-  id                     String       @id @default(uuid())
-  queueDate              DateTime     @default(now()) @db.Date
-  patientId              String
-  patient                Patient      @relation(fields: [patientId], references: [id], onDelete: Cascade)
-  appointmentId          String?      @unique
-  appointment            Appointment? @relation(fields: [appointmentId], references: [id])
+  id                    String       @id @default(uuid())
+  queueDate             DateTime     @default(now()) @db.Date
+  patientId             String
+  patient               Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  appointmentId         String?      @unique
+  appointment           Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
 
-  // Ordering Rules: 1) Emergencies first (C4), 2) New Patients first, 3) Complex work in Morning
-  queuePosition          Int          // 1, 2, 3... dynamically re-indexed by Receptionist/Dentist
-  isEmergency            Boolean      @default(false) // C4: Emergency inserted into the day
-  isNewPatientPriority   Boolean      @default(false) // Dentist orders new patients first
-  
-  // C8 & C9: Mobile Live Sync & Callback State
-  status                 QueueStatus  @default(WAITING_IN_CLINIC)
-  estimatedDurationMins  Int          @default(18) // Dentist takes 15 to 20 minutes per patient
-  estimatedStartTime     DateTime?    // Dynamically shifts if an emergency is inserted
-  
-  checkedInAt            DateTime     @default(now())
-  calledBackAt           DateTime?    // Timestamp when Receptionist clicked "Call Patient Back" (C9)
-  enteredChairAt         DateTime?
-  completedAt            DateTime?
+  queuePosition         Int
+  isEmergency           Boolean      @default(false)
+  isNewPatientPriority  Boolean      @default(false)
+
+  status                QueueStatus  @default(WAITING_IN_CLINIC)
+  estimatedDurationMins Int          @default(18)
+  estimatedStartTime    DateTime?
+
+  checkedInAt           DateTime     @default(now())
+  calledBackAt          DateTime?
+  enteredChairAt        DateTime?
+  completedAt           DateTime?
+  isArchived            Boolean      @default(false) @map("is_archived")
+  archivedAt            DateTime?    @map("archived_at")
+  archivedById          String?      @map("archived_by_id")
+
+  outboxEvents          OraliaSyncOutbox[]
 
   @@index([queueDate, status, queuePosition])
 }
@@ -378,60 +657,75 @@ model WaitingQueueItem {
 // ==========================================
 
 model ClinicalSession {
-  id                  String         @id @default(uuid())
-  patientId           String
-  patient             Patient        @relation(fields: [patientId], references: [id], onDelete: Cascade)
-  treatmentPlanId     String?
-  treatmentPlan       TreatmentPlan? @relation(fields: [treatmentPlanId], references: [id])
+  id                   String         @id @default(uuid())
+  patientId            String
+  patient              Patient        @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  treatmentPlanId      String?
+  treatmentPlan        TreatmentPlan? @relation(fields: [treatmentPlanId], references: [id], onDelete: SetNull)
 
-  // C2: Dates are extremely important ("you did it 2 months ago" when it was 6 months or 2 years)
-  sessionDate         DateTime       @default(now())
-  workPerformed       WorkCategory
-  progressNotes       String         // List of notes showing progress entered by informaticienne
-  postOpInstructions  String?        // Personalized dental care instructions sent to Oralia Mobile App
-  
-  // Next appointment date fixed orally by the dentist at the end of this session
-  nextSessionDateFixed DateTime?     @db.Date
+  sessionDate          DateTime       @default(now())
+  workPerformed        WorkCategory
+  toothFdi             Int?           @map("tooth_fdi") // Validated FDI 11-48, 51-85
+  progressNotes        String
+  postOpInstructions   String?
+  nextSessionDateFixed DateTime?      @db.Date
 
-  recordedById        String
-  recordedBy          StaffUser      @relation(fields: [recordedById], references: [id])
+  recordedById         String
+  recordedBy           StaffUser      @relation(fields: [recordedById], references: [id], onDelete: Restrict)
+  isArchived           Boolean        @default(false) @map("is_archived")
+  archivedAt           DateTime?      @map("archived_at")
+  archivedById         String?        @map("archived_by_id")
 
-  prescriptions       Prescription[]
-  payments            Payment[]
+  prescriptions        Prescription[]
+  payments             Payment[]
 
-  // C2 CRITICAL INDEX: Strictly sorts history with the Latest Session First (DESC)
   @@index([patientId, sessionDate(sort: Desc)])
+  @@index([isArchived])
 }
 
 // ==========================================
 // 8. PAYMENTS & CODED NOTES LEDGER (C1, C5)
 // ==========================================
 
+model PaymentCode {
+  code      String   @id
+  amountDa  Int      @map("amount_da")
+  label     String?
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("payment_code")
+}
+
 model Payment {
-  id                  String           @id @default(uuid())
-  patientId           String
-  patient             Patient          @relation(fields: [patientId], references: [id], onDelete: Cascade)
-  treatmentPlanId     String
-  treatmentPlan       TreatmentPlan    @relation(fields: [treatmentPlanId], references: [id])
-  clinicalSessionId   String?
-  clinicalSession     ClinicalSession? @relation(fields: [clinicalSessionId], references: [id])
+  id                      String                      @id @default(uuid())
+  patientId               String
+  patient                 Patient                     @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  treatmentPlanId         String
+  treatmentPlan           TreatmentPlan               @relation(fields: [treatmentPlanId], references: [id], onDelete: Restrict)
+  clinicalSessionId       String?
+  clinicalSession         ClinicalSession?            @relation(fields: [clinicalSessionId], references: [id], onDelete: SetNull)
 
-  // C5: About 50% at the start, then 5-10% at each visit
-  amountPaidDA        Int              // Amount paid in Algerian Dinars (e.g., 1000 DA)
-  codedNote           String?          // Clinic shorthand code (e.g., "V1" for 1,000 DA)
-  paymentMethod       PaymentMethod    @default(CASH)
-  paymentDate         DateTime         @default(now())
+  amountPaidDA            Int
+  codedNote               String?
+  paymentMethod           PaymentMethod               @default(CASH)
+  paymentDate             DateTime                    @default(now())
 
-  // C1: Entered by Receptionist, but total aggregations are restricted to DENTIST role only
-  recordedById        String
-  recordedBy          StaffUser        @relation(fields: [recordedById], references: [id])
+  recordedById            String
+  recordedBy              StaffUser                   @relation("PaymentRecorder", fields: [recordedById], references: [id], onDelete: Restrict)
 
-  idempotencyKey      String?          @unique
-  receipt             Receipt?
-  cancellationRequests PaymentCancellationRequest[]
-  reversalOfId        String?          @unique
-  reversalOf          Payment?         @relation("PaymentReversal", fields: [reversalOfId], references: [id])
-  reversal             Payment?         @relation("PaymentReversal")
+  idempotencyKey          String?                     @unique
+  receipt                 Receipt?
+  cancellationRequests    PaymentCancellationRequest[]
+  reversalOfId            String?                     @unique
+  reversalOf              Payment?                    @relation("PaymentReversal", fields: [reversalOfId], references: [id], onDelete: Restrict)
+  reversal                Payment?                    @relation("PaymentReversal")
+  reversalReason          String?                     @map("reversal_reason")
+  requestedById           String?                     @map("requested_by_id")
+  requestedBy             StaffUser?                  @relation("PaymentReversalRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+  approvedById            String?                     @map("approved_by_id")
+  approvedBy              StaffUser?                  @relation("PaymentReversalApprover", fields: [approvedById], references: [id], onDelete: Restrict)
+  approvedAt              DateTime?                   @map("approved_at")
   cancellationReversalFor PaymentCancellationRequest? @relation("CancellationReversal")
 
   @@index([paymentDate])
@@ -439,12 +733,12 @@ model Payment {
 }
 
 model Receipt {
-  id          String   @id @default(uuid())
-  number      String   @unique
-  paymentId   String   @unique
-  payment     Payment  @relation(fields: [paymentId], references: [id])
-  snapshot    Json
-  issuedAt    DateTime @default(now())
+  id        String   @id @default(uuid())
+  number    String   @unique
+  paymentId String   @unique
+  payment   Payment  @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  snapshot  Json
+  issuedAt  DateTime @default(now())
 }
 
 enum CancellationStatus {
@@ -456,16 +750,16 @@ enum CancellationStatus {
 model PaymentCancellationRequest {
   id            String             @id @default(uuid())
   paymentId     String
-  payment       Payment            @relation(fields: [paymentId], references: [id])
+  payment       Payment            @relation(fields: [paymentId], references: [id], onDelete: Restrict)
   requestedById String
-  requestedBy   StaffUser          @relation("CancellationRequester", fields: [requestedById], references: [id])
+  requestedBy   StaffUser          @relation("CancellationRequester", fields: [requestedById], references: [id], onDelete: Restrict)
   reason        String
   status        CancellationStatus @default(PENDING)
   reviewedById  String?
-  reviewedBy    StaffUser?         @relation("CancellationReviewer", fields: [reviewedById], references: [id])
+  reviewedBy    StaffUser?         @relation("CancellationReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
   reviewReason  String?
   reversalId    String?            @unique
-  reversal      Payment?           @relation("CancellationReversal", fields: [reversalId], references: [id])
+  reversal      Payment?           @relation("CancellationReversal", fields: [reversalId], references: [id], onDelete: SetNull)
   createdAt     DateTime           @default(now())
   reviewedAt    DateTime?
 
@@ -485,20 +779,20 @@ enum ExpenseCategory {
 }
 
 model CashSession {
-  id                 String            @id @default(uuid())
-  sessionDate        DateTime          @unique @db.Date
-  openingFloatDA     Int               @default(0)
-  countedAmountDA    Int?
-  expectedAmountDA   Int?
-  varianceDA         Int?
-  status             CashSessionStatus @default(OPEN)
-  declaredById       String?
-  declaredBy         StaffUser?        @relation("CashCountDeclarer", fields: [declaredById], references: [id])
-  declaredAt         DateTime?
-  closedById         String?
-  closedBy           StaffUser?        @relation("CashCloser", fields: [closedById], references: [id])
-  closedAt           DateTime?
-  expenses           Expense[]
+  id               String            @id @default(uuid())
+  sessionDate      DateTime          @unique @db.Date
+  openingFloatDA   Int               @default(0)
+  countedAmountDA  Int?
+  expectedAmountDA Int?
+  varianceDA       Int?
+  status           CashSessionStatus @default(OPEN)
+  declaredById     String?
+  declaredBy       StaffUser?        @relation("CashCountDeclarer", fields: [declaredById], references: [id], onDelete: SetNull)
+  declaredAt       DateTime?
+  closedById       String?
+  closedBy         StaffUser?        @relation("CashCloser", fields: [closedById], references: [id], onDelete: SetNull)
+  closedAt         DateTime?
+  expenses         Expense[]
 }
 
 model Expense {
@@ -509,15 +803,15 @@ model Expense {
   occurrenceDate    DateTime        @db.Date
   payee             String?
   cashSessionId     String?
-  cashSession       CashSession?    @relation(fields: [cashSessionId], references: [id])
+  cashSession       CashSession?    @relation(fields: [cashSessionId], references: [id], onDelete: SetNull)
   recordedById      String
-  recordedBy        StaffUser       @relation("ExpenseRecorder", fields: [recordedById], references: [id])
+  recordedBy        StaffUser       @relation("ExpenseRecorder", fields: [recordedById], references: [id], onDelete: Restrict)
   isVoided          Boolean         @default(false)
   voidedAt          DateTime?
   voidedById        String?
-  voidedBy          StaffUser?      @relation("ExpenseVoider", fields: [voidedById], references: [id])
+  voidedBy          StaffUser?      @relation("ExpenseVoider", fields: [voidedById], references: [id], onDelete: SetNull)
   replacesExpenseId String?         @unique
-  replacesExpense   Expense?        @relation("ExpenseCorrection", fields: [replacesExpenseId], references: [id])
+  replacesExpense   Expense?        @relation("ExpenseCorrection", fields: [replacesExpenseId], references: [id], onDelete: SetNull)
   replacement       Expense?        @relation("ExpenseCorrection")
   createdAt         DateTime        @default(now())
 
@@ -525,15 +819,16 @@ model Expense {
 }
 
 model ClinicAct {
-  id             String      @id @default(uuid())
+  id             String              @id @default(uuid())
   name           String
   category       String
   tariffDA       Int
   durationMins   Int
   sessionCount   Int
-  effectiveFrom  DateTime    @default(now()) @db.Date
-  effectiveUntil DateTime?   @db.Date
-  createdAt      DateTime    @default(now())
+  effectiveFrom  DateTime            @default(now()) @db.Date
+  effectiveUntil DateTime?           @db.Date
+  createdAt      DateTime            @default(now())
+  planItems      TreatmentPlanItem[]
 
   @@index([name, effectiveFrom])
 }
@@ -548,64 +843,69 @@ enum EstimateStatus {
 }
 
 model TreatmentEstimate {
-  id           String          @id @default(uuid())
+  id           String                     @id @default(uuid())
   patientId    String
-  patient      Patient         @relation(fields: [patientId], references: [id], onDelete: Cascade)
-  status       EstimateStatus  @default(DRAFT)
+  patient      Patient                    @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  status       EstimateStatus             @default(DRAFT)
   createdById  String
-  createdBy    StaffUser       @relation("EstimateAuthor", fields: [createdById], references: [id])
+  createdBy    StaffUser                  @relation("EstimateAuthor", fields: [createdById], references: [id], onDelete: Restrict)
   presentedAt  DateTime?
   acceptedAt   DateTime?
   startedAt    DateTime?
   completedAt  DateTime?
-  createdAt    DateTime        @default(now())
-  updatedAt    DateTime        @updatedAt
+  isArchived   Boolean                    @default(false) @map("is_archived")
+  archivedAt   DateTime?                  @map("archived_at")
+  archivedById String?                    @map("archived_by_id")
+  createdAt    DateTime                   @default(now())
+  updatedAt    DateTime                   @updatedAt
   versions     TreatmentEstimateVersion[]
 
   @@index([status, presentedAt])
 }
 
 model TreatmentEstimateVersion {
-  id             String           @id @default(uuid())
-  estimateId     String
-  estimate       TreatmentEstimate @relation(fields: [estimateId], references: [id], onDelete: Cascade)
-  version        Int
-  workCategory   WorkCategory
-  description    String
-  totalPriceDA   Int
-  presentedAt    DateTime?
-  createdAt      DateTime         @default(now())
+  id           String            @id @default(uuid())
+  estimateId   String
+  estimate     TreatmentEstimate @relation(fields: [estimateId], references: [id], onDelete: Restrict)
+  version      Int
+  workCategory WorkCategory
+  description  String
+  totalPriceDA Int
+  presentedAt  DateTime?
+  createdAt    DateTime          @default(now())
 
   @@unique([estimateId, version])
 }
 
 model CareSheet {
-  id             String    @id @default(uuid())
-  patientId      String
-  patient        Patient   @relation(fields: [patientId], references: [id], onDelete: Cascade)
-  actName        String
-  actCategory    String
-  sessionDate    DateTime  @db.Date
-  organism       String
-  preparedById   String
-  preparedBy     StaffUser @relation(fields: [preparedById], references: [id])
-  snapshot       Json
-  createdAt      DateTime  @default(now())
+  id           String    @id @default(uuid())
+  patientId    String
+  patient      Patient   @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  actName      String
+  actCategory  String
+  sessionDate  DateTime  @db.Date
+  organism     String
+  preparedById String
+  preparedBy   StaffUser @relation(fields: [preparedById], references: [id], onDelete: Restrict)
+  snapshot     Json
+  isArchived   Boolean   @default(false) @map("is_archived")
+  archivedAt   DateTime? @map("archived_at")
+  archivedById String?   @map("archived_by_id")
+  createdAt    DateTime  @default(now())
 
   @@index([patientId, createdAt])
 }
 
 // ==========================================
-// 9. MOBILE APP CONTENT: ORDONNANCES & ANNOUNCEMENTS
+// 9. MOBILE APP CONTENT, CONSENT & SYNC OUTBOX
 // ==========================================
 
-// Course Feature: Access to prescribed medications (Traitement médicamenteux / Ordonnance)
 model Prescription {
   id                       String           @id @default(uuid())
   patientId                String
-  patient                  Patient          @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  patient                  Patient          @relation(fields: [patientId], references: [id], onDelete: Restrict)
   clinicalSessionId        String?
-  clinicalSession          ClinicalSession? @relation(fields: [clinicalSessionId], references: [id])
+  clinicalSession          ClinicalSession? @relation(fields: [clinicalSessionId], references: [id], onDelete: SetNull)
 
   issuedDate               DateTime         @default(now())
   prescriber               String?
@@ -618,18 +918,55 @@ model Prescription {
   confirmedAt              DateTime?
   status                   String           @default("READY")
   notes                    String?
+  isArchived               Boolean          @default(false) @map("is_archived")
+  archivedAt               DateTime?        @map("archived_at")
+  archivedById             String?          @map("archived_by_id")
 
   @@index([patientId, issuedDate(sort: Desc)])
 }
 
-// Course Features: Clinic announcements (holidays/schedule changes) & Educational articles/FAQs
 model ClinicBroadcast {
-  id                  String   @id @default(uuid())
-  type                String   // "HOLIDAY_ANNOUNCEMENT" | "SCHEDULE_CHANGE" | "HEALTH_TIP" | "FAQ"
-  title               String
-  content             String
-  holidayStartDate    DateTime? @db.Date // Tracks the dentist's 4 weeks of annual holidays
-  holidayEndDate      DateTime? @db.Date
-  isPinnedOnMobile    Boolean  @default(true)
-  createdAt           DateTime @default(now())
+  id               String        @id @default(uuid())
+  type             BroadcastType
+  title            String
+  content          String
+  holidayStartDate DateTime?     @db.Date
+  holidayEndDate   DateTime?     @db.Date
+  blocksAgenda     Boolean       @default(false) @map("blocks_agenda")
+  isPinnedOnMobile Boolean       @default(true)
+  createdById      String?       @map("created_by_id")
+  createdBy        StaffUser?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt        DateTime      @default(now())
+}
+
+model OraliaConsent {
+  id           String    @id @default(uuid())
+  patientId    String    @map("patient_id")
+  patient      Patient   @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  accepted     Boolean
+  consentedAt  DateTime  @default(now()) @map("consented_at")
+  recordedById String?   @map("recorded_by_id")
+  recordedBy   StaffUser? @relation(fields: [recordedById], references: [id], onDelete: SetNull)
+  withdrawnAt  DateTime? @map("withdrawn_at")
+  notes        String?
+
+  @@index([patientId, consentedAt(sort: Desc)])
+  @@map("oralia_consent")
+}
+
+model OraliaSyncOutbox {
+  id                String            @id @default(uuid())
+  appointmentToken  String            @map("appointment_token")
+  queueItemId       String?           @map("queue_item_id")
+  queueItem         WaitingQueueItem? @relation(fields: [queueItemId], references: [id], onDelete: SetNull)
+  patientsAhead     Int               @map("patients_ahead")
+  estimatedWaitMins Int               @map("estimated_wait_mins")
+  callFlag          Boolean           @default(false) @map("call_flag")
+  status            String            @default("PENDING")
+  createdAt         DateTime          @default(now()) @map("created_at")
+  dispatchedAt      DateTime?         @map("dispatched_at")
+
+  @@index([status, createdAt])
+  @@index([appointmentToken])
+  @@map("oralia_sync_outbox")
 }

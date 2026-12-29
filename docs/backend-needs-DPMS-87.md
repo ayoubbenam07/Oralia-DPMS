@@ -10,11 +10,11 @@ Below is the contract required from `backend-setup/` (prefix `/api/v1`) to repla
 
 | Method | Path | RBAC | Request Body | Response (`200` / `201`) | Notes |
 | --- | --- | --- | --- | --- | --- |
-| `POST` | `/auth/staff/login` | Public | `{ "username": "string", "password": "string" }` | `{ "token": "jwt", "staff": { "id", "fullName", "role", "pcStation" } }` | **Existing** (returns `staff` key and `{ error }` on failure; frontend normalizes both `staff` and `user`). Needs: `423 Locked` after N failed attempts (`maxFailedAttempts`), `403 Forbidden` with code/message when account is disabled, and `mustChangePassword: boolean` flag for A3 first-login flow. |
-| `POST` | `/auth/staff/logout` | Authenticated staff | `{}` | `{ "ok": true }` | Invalidate/revoke active refresh/session token and log event in audit trail. |
-| `POST` | `/auth/staff/refresh` | Authenticated staff | `{ "refreshToken": "string" }` | `{ "token": "jwt" }` | Prevent unexpected A5 session expiration during active chairside work. |
-| `POST` | `/auth/staff/change-password` | Authenticated staff | `{ "currentPassword"?: "string", "newPassword": "string" }` | `{ "ok": true }` | Used by **A3 (Première connexion)** when `mustChangePassword === true`; enforces `minPasswordLength` + letter + digit. |
-| `POST` | `/auth/staff/reset-request` | Public | `{ "username": "string" }` | `{ "ok": true }` | Used by **A2 (Mot de passe oublié)** to notify the Dentist (`DENTIST`) in notifications/users list. |
+| `POST` | `/auth/staff/login` | Public | `{ "username": "string", "password": "string" }` | `{ "token": "jwt", "refreshToken": "string", "expiresIn": "15m", "mustChangePassword": boolean, "staff": { "id", "fullName", "username", "role", "pcStation", "canViewTotals", "mustChangePassword" }, "user": ... }` | **Implemented.** Returns `423 Locked` (with `lockedUntil`) after `maxFailedAttempts` (5), `403` when disabled, `401` on invalid credentials. |
+| `POST` | `/auth/staff/logout` | Authenticated staff | `{ "refreshToken"?: "string" }` | `{ "ok": true }` | **Implemented.** Revokes active `staff_session` and appends `STAFF_LOGOUT` to `audit_log`. |
+| `POST` | `/auth/staff/refresh` | Public (with refresh token) | `{ "refreshToken": "string" }` | `{ "token": "jwt", "refreshToken": "string", "expiresIn": "15m" }` | **Implemented.** Rotates refresh token and issues fresh 15m JWT. |
+| `POST` | `/auth/staff/change-password` | Authenticated staff | `{ "currentPassword"?: "string", "newPassword": "string" }` | `{ "ok": true }` | **Implemented.** Enforces `minPasswordLength` + letter + digit, clears `mustChangePassword`, revokes prior sessions. |
+| `POST` | `/auth/staff/reset-request` | Public | `{ "username": "string" }` | `{ "ok": true }` | **Implemented.** Creates a `PASSWORD_RESET_REQUEST` notification for `DENTIST`. |
 
 ---
 
@@ -53,6 +53,8 @@ Below is the contract required from `backend-setup/` (prefix `/api/v1`) to repla
 
 | Method | Path | RBAC | Response | Notes |
 | --- | --- | --- | --- | --- |
-| `GET` | `/system/status` | Authenticated staff | `{ "syncPeerOnline": boolean, "lastSavedAt": string, "lastBackupAt": string, "backupOverdue": boolean, "appVersion": string, "updateAvailable"?: string }` | Feeds the 4-state `StatusBar` and **A8** maintenance update screen. |
-| `GET` | `/notifications` | Authenticated staff (role-filtered) | `CabinetNotification[]` | Replaces static initial notifications in `useClinicStore`. |
-| `PATCH` | `/notifications/:id/read` | Authenticated staff | `{ "read": true }` | Marks a notification as read. |
+| `GET` | `/system/status` | Authenticated staff | `{ "syncPeerOnline": boolean, "lastSavedAt": string, "lastBackupAt": string \| null, "backupOverdue": boolean, "appVersion": string }` | **Implemented.** Feeds the `StatusBar` (`backupOverdue` flips true if > 48h since last `COMPLETED` row in `backup_log`). |
+| `GET` | `/notifications` | Authenticated staff (role-filtered) | `ClinicNotification[]` | **Implemented.** Reads `clinic_notification` scoped to user's role or user ID. |
+| `PATCH` | `/notifications/:id/read` | Authenticated staff | `{ "isRead": true }` | **Implemented.** Marks notification as read (ownership/role checked). |
+| `GET` / `POST` | `/admin/backups` | `DENTIST` only | `BackupLog[]` / `BackupLog` | **Implemented.** Lists and records backup metadata (`backup_type`, `status`, `sizeBytes`, `checksumSha256`). |
+| `GET` | `/admin/audit-logs` | `DENTIST` only | `AuditLog[]` | **Implemented.** Reads immutable `audit_log` entries. |
