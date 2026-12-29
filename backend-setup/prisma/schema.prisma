@@ -94,11 +94,24 @@ model StaffUser {
 // 3. PATIENTS & MEDICAL ALERTS (C3, C6, C7)
 // ==========================================
 
+enum PatientStatus {
+  ACTIVE
+  ARCHIVED
+}
+
 model Patient {
-  id                  String   @id @default(uuid())
-  surname             String   // Nom (Required per C3)
-  firstName           String   // Prénom (Required per C3)
-  telephone           String   @unique // Téléphone (Strictly important for callbacks & auth)
+  id                  String        @id @default(uuid())
+  dossierId           String?       @unique
+  surname             String        // Nom (Required per C3)
+  firstName           String        // Prénom (Required per C3)
+  telephone           String        @unique // Téléphone (Strictly important for callbacks & auth)
+  birthDate           DateTime?     @db.Date
+  gender              String?
+  address             String?
+  commune             String?
+  profession          String?
+  status              PatientStatus @default(ACTIVE)
+  oraliaConsent       Boolean       @default(false)
   
   // C7: Tracks New vs Existing status for the 40% New-Patient Target
   isNewPatient        Boolean  @default(true) // Flips to false after 1st treatment starts
@@ -112,6 +125,15 @@ model Patient {
 
   // Relations
   medicalAlert        MedicalAlert?
+  allergies           PatientAllergy[]
+  odontogramTeeth     PatientToothRecord[]
+  perioSites          PatientPerioSite[]
+  imagingItems        PatientImaging[]
+  documents           PatientDocument[]
+  communications      PatientCommunication[]
+  notesTasks          PatientNoteTask[]
+  familyLinks         PatientFamilyLink[] @relation("PatientFamilyOwner")
+  linkedFromFamily    PatientFamilyLink[] @relation("PatientFamilyTarget")
   treatmentPlans      TreatmentPlan[]
   appointments        Appointment[]
   queueEntries        WaitingQueueItem[]
@@ -134,6 +156,9 @@ model MedicalAlert {
   hasHeartProblem        Boolean  @default(false) // "Hurt/Heart problems"
   hasDiabetes            Boolean  @default(false) // Diabète
   hasHighBloodPressure   Boolean  @default(false) // Hypertension
+  hasBleedingDisorder    Boolean  @default(false)
+  isPregnant             Boolean  @default(false)
+  currentMedications     String?
   otherConditions        String?  // Free-text notes entered by informaticienne
   
   // Dentist may refuse to work until the condition is controlled
@@ -143,6 +168,117 @@ model MedicalAlert {
   enteredById            String
   enteredBy              StaffUser @relation(fields: [enteredById], references: [id])
   updatedAt              DateTime  @updatedAt
+}
+
+model PatientAllergy {
+  id         String   @id @default(uuid())
+  patientId  String
+  patient    Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  substance  String
+  classTag   String   @default("OTHER")
+  severity   String   @default("MODERATE")
+  reaction   String?
+  recordedAt DateTime @default(now())
+  recordedBy String?
+
+  @@index([patientId])
+}
+
+model PatientToothRecord {
+  id        String   @id @default(uuid())
+  patientId String
+  patient   Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  fdi       Int
+  condition String   @default("HEALTHY")
+  surfaces  Json     @default("[]")
+  notes     String?
+  history   Json     @default("[]")
+  updatedAt DateTime @updatedAt
+
+  @@unique([patientId, fdi])
+}
+
+model PatientPerioSite {
+  id           String  @id @default(uuid())
+  patientId    String
+  patient      Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  fdi          Int
+  pocketDepths Json    @default("[2,2,3,2,2,3]")
+  bleeding     Boolean @default(false)
+  mobility     Int     @default(0)
+  recessionMm  Int     @default(0)
+
+  @@unique([patientId, fdi])
+}
+
+model PatientImaging {
+  id         String   @id @default(uuid())
+  patientId  String
+  patient    Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  title      String
+  modality   String
+  date       DateTime @default(now())
+  toothFdi   Int?
+  notes      String?
+  uploadedBy String?
+
+  @@index([patientId, date(sort: Desc)])
+}
+
+model PatientDocument {
+  id        String   @id @default(uuid())
+  patientId String
+  patient   Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  title     String
+  type      String
+  createdAt DateTime @default(now())
+  signed    Boolean  @default(false)
+  createdBy String?
+  notes     String?
+
+  @@index([patientId, createdAt(sort: Desc)])
+}
+
+model PatientCommunication {
+  id        String   @id @default(uuid())
+  patientId String
+  patient   Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  channel   String
+  direction String   @default("OUTBOUND")
+  subject   String
+  message   String
+  sentAt    DateTime @default(now())
+  status    String   @default("DELIVERED")
+  author    String?
+
+  @@index([patientId, sentAt(sort: Desc)])
+}
+
+model PatientNoteTask {
+  id         String   @id @default(uuid())
+  patientId  String
+  patient    Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  kind       String   @default("TASK")
+  title      String
+  body       String?
+  dueDate    DateTime? @db.Date
+  assignedTo String?
+  done       Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  author     String?
+
+  @@index([patientId, createdAt(sort: Desc)])
+}
+
+model PatientFamilyLink {
+  id               String  @id @default(uuid())
+  patientId        String
+  patient          Patient @relation("PatientFamilyOwner", fields: [patientId], references: [id], onDelete: Cascade)
+  relatedPatientId String
+  relatedPatient   Patient @relation("PatientFamilyTarget", fields: [relatedPatientId], references: [id], onDelete: Cascade)
+  relation         String
+
+  @@unique([patientId, relatedPatientId])
 }
 
 // ==========================================
@@ -465,16 +601,23 @@ model CareSheet {
 
 // Course Feature: Access to prescribed medications (Traitement médicamenteux / Ordonnance)
 model Prescription {
-  id                  String           @id @default(uuid())
-  patientId           String
-  patient             Patient          @relation(fields: [patientId], references: [id], onDelete: Cascade)
-  clinicalSessionId   String?
-  clinicalSession     ClinicalSession? @relation(fields: [clinicalSessionId], references: [id])
+  id                       String           @id @default(uuid())
+  patientId                String
+  patient                  Patient          @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  clinicalSessionId        String?
+  clinicalSession          ClinicalSession? @relation(fields: [clinicalSessionId], references: [id])
 
-  issuedDate          DateTime         @default(now())
+  issuedDate               DateTime         @default(now())
+  prescriber               String?
   // JSON array of medications: [{ name: "Amoxicilline 1g", dosage: "1 cp Matin et Soir", durationDays: 7 }]
-  medicationsJson     Json
-  careInstructions    String?          // Specific instructions shown on Oralia Mobile App
+  medicationsJson          Json
+  careInstructions         String?          // Specific instructions shown on Oralia Mobile App
+  allergyConflictsJson     Json?
+  dentistConfirmedOverride Boolean          @default(false)
+  confirmedBy              String?
+  confirmedAt              DateTime?
+  status                   String           @default("READY")
+  notes                    String?
 
   @@index([patientId, issuedDate(sort: Desc)])
 }

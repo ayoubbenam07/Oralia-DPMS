@@ -7,6 +7,22 @@ import { validate } from '../../middlewares/validate.middleware.js';
 
 const router = Router();
 
+// GET /prescriptions — DENTIST, INFORMATICIENNE
+router.get(
+  '/',
+  authenticate,
+  requireRole('DENTIST', 'INFORMATICIENNE'),
+  prescriptionsController.listPrescriptions
+);
+
+// GET /prescriptions/patient/:patientId — DENTIST, INFORMATICIENNE
+router.get(
+  '/patient/:patientId',
+  authenticate,
+  requireRole('DENTIST', 'INFORMATICIENNE'),
+  prescriptionsController.listPrescriptions
+);
+
 // POST /prescriptions — DENTIST, INFORMATICIENNE
 router.post(
   '/',
@@ -14,6 +30,14 @@ router.post(
   requireRole('DENTIST', 'INFORMATICIENNE'),
   validate(createPrescriptionSchema),
   prescriptionsController.createPrescription
+);
+
+// PATCH /prescriptions/:id/printed — DENTIST, INFORMATICIENNE
+router.patch(
+  '/:id/printed',
+  authenticate,
+  requireRole('DENTIST', 'INFORMATICIENNE'),
+  prescriptionsController.markPrescriptionPrinted
 );
 
 // GET /prescriptions/my — PATIENT
@@ -25,4 +49,3 @@ router.get(
 );
 
 export default router;
-
