@@ -42,6 +42,12 @@ import { StockAlertsPage } from './features/operations/StockAlertsPage'
 import { SystemIncidentModal } from './features/operations/SystemIncidentModal'
 import { TomorrowRemindersPage } from './features/operations/TomorrowRemindersPage'
 import { OverviewPage } from './features/overview/OverviewPage'
+import { DuplicateMergePage } from './features/patients/DuplicateMergePage'
+import { PaperImportPage } from './features/patients/PaperImportPage'
+import { PatientArchivesPage } from './features/patients/PatientArchivesPage'
+import { PatientDossierPage } from './features/patients/PatientDossierPage'
+import { PatientsListPage } from './features/patients/PatientsListPage'
+import { PrescriptionsPage } from './features/prescriptions/PrescriptionsPage'
 import { ArrivalDrawer } from './features/queue/ArrivalDrawer'
 import { EmergencyConfirmedPage } from './features/queue/EmergencyConfirmedPage'
 import { EmergencyDrawer } from './features/queue/EmergencyDrawer'
@@ -206,15 +212,11 @@ function App(): React.JSX.Element {
                   <Route path="/agenda/plans" element={<AppointmentPlansPage />} />
                   <Route path="/agenda/plans/:planId" element={<AppointmentPlansPage />} />
                   <Route path="/agenda/closures" element={<AppointmentClosuresPage />} />
-                  <Route
-                    path="/patients"
-                    element={
-                      <ModuleWorkspacePage
-                        title="Patients"
-                        subtitle="128 dossiers actifs · 41 archivés."
-                      />
-                    }
-                  />
+                  <Route path="/patients" element={<PatientsListPage />} />
+                  <Route path="/patients/duplicates" element={<DuplicateMergePage />} />
+                  <Route path="/patients/import" element={<PaperImportPage />} />
+                  <Route path="/patients/archives" element={<PatientArchivesPage />} />
+                  <Route path="/patients/:id" element={<PatientDossierPage />} />
                   <Route path="/plans" element={<PlansPage />} />
                   <Route
                     path="/imaging"
@@ -226,16 +228,7 @@ function App(): React.JSX.Element {
                       />
                     }
                   />
-                  <Route
-                    path="/prescriptions"
-                    element={
-                      <ModuleWorkspacePage
-                        title="Ordonnances"
-                        subtitle="Rédaction et contrôle des allergies médicamenteuses."
-                        allowedRoles={['DENTIST', 'INFORMATICIENNE']}
-                      />
-                    }
-                  />
+                  <Route path="/prescriptions" element={<PrescriptionsPage />} />
                   <Route
                     path="/lab"
                     element={
