@@ -3,7 +3,7 @@ import prisma from '../../config/db.js';
 /**
  * Search patients with optional filters and pagination.
  */
-export async function searchPatients({ search, status, isNewPatient, hasRiskAlert, page, limit }) {
+export async function searchPatients({ search, status, isNewPatient, hasRiskAlert, page = 1, limit = 50 }) {
   const where = {};
 
   if (search) {
@@ -20,20 +20,22 @@ export async function searchPatients({ search, status, isNewPatient, hasRiskAler
   }
 
   if (isNewPatient !== undefined) {
-    where.isNewPatient = isNewPatient;
+    where.isNewPatient = isNewPatient === true || isNewPatient === 'true';
   }
 
   if (hasRiskAlert !== undefined) {
-    where.hasRiskAlert = hasRiskAlert;
+    where.hasRiskAlert = hasRiskAlert === true || hasRiskAlert === 'true';
   }
 
-  const skip = (page - 1) * limit;
+  const pageNum = Math.max(1, Number(page) || 1);
+  const limitNum = Math.min(100, Math.max(1, Number(limit) || 50));
+  const skip = (pageNum - 1) * limitNum;
 
   const [patients, total] = await Promise.all([
     prisma.patient.findMany({
       where,
       skip,
-      take: limit,
+      take: limitNum,
       orderBy: { createdAt: 'desc' },
       include: {
         medicalAlert: true,
@@ -53,8 +55,8 @@ export async function searchPatients({ search, status, isNewPatient, hasRiskAler
   return {
     patients,
     total,
-    page,
-    totalPages: Math.ceil(total / limit),
+    page: pageNum,
+    totalPages: Math.ceil(total / limitNum),
   };
 }
 
