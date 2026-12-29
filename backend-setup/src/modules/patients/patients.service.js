@@ -54,7 +54,6 @@ export async function searchPatients({ search, status, isNewPatient, hasRiskAler
           orderBy: { sessionDate: 'desc' },
         },
       },
-      },
     }),
     prisma.patient.count({ where }),
   ]);
@@ -509,7 +508,6 @@ export async function getOraliaConsents(patientId) {
     where: { patientId },
     orderBy: { consentedAt: 'desc' },
   });
-}
 }
 
 export async function updateAnamnesis(patientId, { anamnesis, allergies }, enteredById, staffName) {
