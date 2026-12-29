@@ -3,6 +3,7 @@ import { ArrowLeft } from 'lucide-react'
 import { Button } from '../../components/Button'
 import { StatusPill } from '../../components/StatusPill'
 import { useClinicStore } from '../../hooks/useClinicStore'
+import { RemindersTabs } from '../reminders/RemindersTabs'
 
 export function TomorrowRemindersPage(): React.JSX.Element {
   const { tomorrowReminders, updateReminderStatus } = useClinicStore()
@@ -30,6 +31,8 @@ export function TomorrowRemindersPage(): React.JSX.Element {
           Vue d’ensemble
         </Button>
       </div>
+
+      <RemindersTabs />
 
       <section className="rounded-[24px] bg-card p-6 shadow-soft">
         <h2 className="text-[20px] font-bold leading-[28px] text-ink">Rendez-vous de jeudi</h2>

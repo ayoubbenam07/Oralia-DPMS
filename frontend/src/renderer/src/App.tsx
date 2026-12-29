@@ -51,6 +51,12 @@ import { QueuePage } from './features/queue/QueuePage'
 import { RecallDrawer } from './features/queue/RecallDrawer'
 import { SuspendedModal } from './features/queue/SuspendedModal'
 import { WaitingDisplayPage } from './features/queue/WaitingDisplayPage'
+import { BirthdaysLoyaltyPage } from './features/reminders/BirthdaysLoyaltyPage'
+import { CampaignsPage } from './features/reminders/CampaignsPage'
+import { CommunicationLogPage } from './features/reminders/CommunicationLogPage'
+import { FollowUpsPage } from './features/reminders/FollowUpsPage'
+import { MessageTemplatesPage } from './features/reminders/MessageTemplatesPage'
+import { SatisfactionPage } from './features/reminders/SatisfactionPage'
 import { AuthProvider } from './hooks/useAuth'
 import { ClinicStoreProvider, useClinicStore } from './hooks/useClinicStore'
 import { applyAppearancePreferences, getAppearancePreferences } from './lib/appearanceSettings'
@@ -147,7 +153,31 @@ function App(): React.JSX.Element {
 
                   {/* Linked Sub-Pages from B1-B4 Cards */}
                   <Route path="/stock/alerts" element={<StockAlertsPage />} />
-                  <Route path="/followups/tomorrow" element={<TomorrowRemindersPage />} />
+
+                  {/* F1-F7 Reminders & Follow-ups (Role-Guarded per Figma) */}
+                  <Route
+                    element={
+                      <ProtectedRoute
+                        allowedRoles={['DENTIST', 'INFORMATICIENNE', 'RECEPTIONIST']}
+                      />
+                    }
+                  >
+                    <Route path="/followups" element={<FollowUpsPage />} />
+                    <Route path="/followups/tomorrow" element={<TomorrowRemindersPage />} />
+                    <Route path="/followups/log" element={<CommunicationLogPage />} />
+                  </Route>
+                  <Route
+                    element={
+                      <ProtectedRoute allowedRoles={['DENTIST', 'INFORMATICIENNE']} />
+                    }
+                  >
+                    <Route path="/followups/templates" element={<MessageTemplatesPage />} />
+                    <Route path="/followups/birthdays" element={<BirthdaysLoyaltyPage />} />
+                  </Route>
+                  <Route element={<ProtectedRoute allowedRoles={['DENTIST']} />}>
+                    <Route path="/followups/campaigns" element={<CampaignsPage />} />
+                    <Route path="/followups/satisfaction" element={<SatisfactionPage />} />
+                  </Route>
 
                   {/* D1-D9 Calendar & Appointment Scheduling */}
                   <Route path="/agenda" element={<AgendaDayPage />} />
@@ -169,16 +199,6 @@ function App(): React.JSX.Element {
                       <ModuleWorkspacePage
                         title="Patients"
                         subtitle="128 dossiers actifs · 41 archivés."
-                      />
-                    }
-                  />
-                  <Route
-                    path="/followups"
-                    element={
-                      <ModuleWorkspacePage
-                        title="Relances"
-                        subtitle="Patients à relancer et rappels de rendez-vous."
-                        allowedRoles={['DENTIST', 'INFORMATICIENNE', 'RECEPTIONIST']}
                       />
                     }
                   />
