@@ -356,9 +356,27 @@ export async function requestPasswordReset(username) {
   return { ok: true };
 }
 
+const PATIENT_LOGIN_SELECT = {
+  id: true,
+  fileNumber: true,
+  surname: true,
+  firstName: true,
+  telephone: true,
+  isNewPatient: true,
+};
+
+function matchesIdentity(patient, cleanSurname, cleanFirstName) {
+  return (
+    patient.surname.trim().toLowerCase() === cleanSurname.toLowerCase() &&
+    patient.firstName.trim().toLowerCase() === cleanFirstName.toLowerCase()
+  );
+}
+
 /**
  * Authenticate or register a patient on the mobile app.
- * Prevents phone-only account takeover when `telephone` already exists with another identity.
+ * - Supports shared family phone numbers (matches on phone + surname + firstName).
+ * - Ignores archived patients for active matching and rejects login to archived dossiers.
+ * - Prevents phone-only account takeover when `telephone` already belongs to another active patient.
  */
 export async function patientLogin({ surname, firstName, telephone }) {
   const cleanSurname = surname.trim();
@@ -366,52 +384,76 @@ export async function patientLogin({ surname, firstName, telephone }) {
   const cleanPhone = telephone.trim();
   const normalized = normalizePhone(cleanPhone);
 
+  if (normalized.length < 8) {
+    throw httpError('Numéro de téléphone invalide. / Invalid phone number.', 400);
+  }
+
+  const phoneFilters = [{ normalizedPhone: normalized }, { telephone: cleanPhone }];
+  if (normalized !== cleanPhone) {
+    phoneFilters.push({ telephone: normalized });
+  }
+
   const matchingByPhone = await prisma.patient.findMany({
     where: {
-      normalizedPhone: normalized,
       isArchived: false,
+      OR: phoneFilters,
     },
+    orderBy: { createdAt: 'asc' },
     select: {
-      id: true,
-      fileNumber: true,
-      surname: true,
-      firstName: true,
-      telephone: true,
-      isNewPatient: true,
+      ...PATIENT_LOGIN_SELECT,
       appAccountActivated: true,
     },
   });
 
-  let patient = matchingByPhone.find(
-    (p) =>
-      p.surname.trim().toLowerCase() === cleanSurname.toLowerCase() &&
-      p.firstName.trim().toLowerCase() === cleanFirstName.toLowerCase()
+  const matched = matchingByPhone.find((p) =>
+    matchesIdentity(p, cleanSurname, cleanFirstName)
   );
 
+  let patient;
   let isNewlyCreated = false;
 
-  if (patient) {
-    if (!patient.appAccountActivated) {
+  if (matched) {
+    if (!matched.appAccountActivated) {
       patient = await prisma.patient.update({
-        where: { id: patient.id },
+        where: { id: matched.id },
         data: { appAccountActivated: true },
-        select: {
-          id: true,
-          fileNumber: true,
-          surname: true,
-          firstName: true,
-          telephone: true,
-          isNewPatient: true,
-        },
+        select: PATIENT_LOGIN_SELECT,
       });
+    } else {
+      const { appAccountActivated: _ignored, ...publicPatient } = matched;
+      patient = publicPatient;
     }
-  } else if (matchingByPhone.length > 0) {
-    // Phone already belongs to another patient — do NOT leak or take over their account
-    throw httpError(
-      'Ce numéro est déjà associé à un autre dossier. Contactez la réception pour activer votre accès.',
-      409
-    );
   } else {
+    // Reject login if the matching identity exists as an archived dossier
+    const archivedCandidates = await prisma.patient.findMany({
+      where: {
+        isArchived: true,
+        OR: phoneFilters,
+      },
+      select: {
+        id: true,
+        surname: true,
+        firstName: true,
+      },
+    });
+    const archivedMatch = archivedCandidates.find((p) =>
+      matchesIdentity(p, cleanSurname, cleanFirstName)
+    );
+    if (archivedMatch) {
+      throw httpError(
+        'Ce dossier patient est archivé. Contactez la réception. / This patient file is archived. Please contact reception.',
+        404
+      );
+    }
+
+    if (matchingByPhone.length > 0) {
+      // Phone already belongs to another active patient — do NOT leak or take over their account
+      throw httpError(
+        'Ce numéro est déjà associé à un autre dossier. Contactez la réception pour activer votre accès. / This phone number is already linked to another patient file.',
+        409
+      );
+    }
+
     patient = await prisma.patient.create({
       data: {
         surname: cleanSurname,
@@ -421,14 +463,7 @@ export async function patientLogin({ surname, firstName, telephone }) {
         isNewPatient: true,
         appAccountActivated: true,
       },
-      select: {
-        id: true,
-        fileNumber: true,
-        surname: true,
-        firstName: true,
-        telephone: true,
-        isNewPatient: true,
-      },
+      select: PATIENT_LOGIN_SELECT,
     });
     isNewlyCreated = true;
   }
